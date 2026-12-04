@@ -23,8 +23,7 @@
 </p>
 
 <p align="center">
-  If you like what I do, you can buy me a coffee*:
-  <a href="https://ko-fi.com/knutwurst"><img src="https://img.shields.io/badge/Donate-Ko--fi-22c55e?style=flat-square&logo=kofi&logoColor=white" alt="Donate via Ko-fi"></a><br>
+  If you like what I do, you can buy me a coffee*: <a href="https://ko-fi.com/knutwurst"><img src="https://img.shields.io/badge/Ko--fi-knutwurst-00BFA5?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi" align="absmiddle"></a><br>
   <sub>*It doesn't have to be a generous donation. A few cents are enough to show me who is interested in further development. So the motivation stays and I just know that I am not programming for the bin ;)</sub>
 </p>
 
@@ -126,7 +125,7 @@ Built on [libmicrohttpd](https://www.gnu.org/software/libmicrohttpd/), [libcurl]
 
 ## Support
 
-If you like what I do, you can buy me a coffee*: [![Donate](https://img.shields.io/badge/Donate-Ko--fi-22c55e?style=flat-square&logo=kofi&logoColor=white)](https://ko-fi.com/knutwurst)
+If you like what I do, you can buy me a coffee*: [![Ko-fi](https://img.shields.io/badge/Ko--fi-knutwurst-00BFA5?logo=ko-fi&logoColor=white)](https://ko-fi.com/knutwurst)
 
 <sub>*It doesn't have to be a generous donation. A few cents are enough to show me who is interested in further development. So the motivation stays and I just know that I am not programming for the bin ;)</sub>
 
