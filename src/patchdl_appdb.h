@@ -30,3 +30,18 @@ void patchdl_appdb_free(patchdl_appinfo_t *arr);
 
 const patchdl_appinfo_t *patchdl_appdb_find(const patchdl_appinfo_t *arr,
                                             size_t count, const char *title_id);
+
+/* rows with this title id. add-ons with data (a texture pack, a language
+   pack) share the game's title id and get their own row (#31) */
+size_t patchdl_appdb_count(const patchdl_appinfo_t *arr, size_t count,
+                           const char *title_id);
+
+/* the row with this content id, else the first row of the title id */
+const patchdl_appinfo_t *patchdl_appdb_find_cid(const patchdl_appinfo_t *arr,
+                                                size_t count, const char *title_id,
+                                                const char *content_id);
+
+/* first content id of title_id in text, like the piece names in app.json or
+   a manifest URL ("UP0101-PPSA14404_00-METALGEARSOLID03_0.pkg"). 0 if found */
+int patchdl_content_id_in(const char *text, const char *title_id,
+                          char *out, size_t out_sz);

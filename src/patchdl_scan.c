@@ -307,7 +307,7 @@ static int
 scan_one(const char *base, const char *name, patchdl_title_t *t,
          const struct statfs *mounts, int nmounts) {
     char dir[PATH_MAX];
-    char appjson[4096];
+    char appjson[4096] = "";
     int  has_mountlnk, has_app_pkg, has_paramjson, is_shadow, is_fake = 0;
 
     snprintf(dir, sizeof(dir), "%s/%s", base, name);
@@ -336,6 +336,9 @@ scan_one(const char *base, const char *name, patchdl_title_t *t,
     if (has_app_pkg) {
         /* CDN URLs in app.json say nothing, disc installs have them too */
         t->pkg_sign = pkg_sign_state(dir);
+        /* but their piece names carry the game's own content id */
+        patchdl_content_id_in(appjson, t->title_id, t->app_content_id,
+                              sizeof t->app_content_id);
         /* header beats the marker: a retail pkg installed from a local URL
            gets marked fake too */
         t->source_type = t->pkg_sign == PATCHDL_PKG_RETAIL ? PATCHDL_SOURCE_OFFICIAL
@@ -468,6 +471,26 @@ newer_appmeta_version(patchdl_title_t *t) {
         snprintf(t->installed_version, sizeof(t->installed_version), "%s", ver);
 }
 
+/* every app.db row of a title with more than one, for /api/diag */
+static void
+appdb_rows_note(patchdl_title_t *t, const patchdl_appinfo_t *info, size_t n,
+                const char *want) {
+    size_t len = 0;
+    t->appdb_rows[0] = '\0';
+    for (size_t k = 0; k < n && len < sizeof t->appdb_rows - 1; k++) {
+        int w;
+        if (strcmp(info[k].title_id, t->title_id)) continue;
+        w = snprintf(t->appdb_rows + len, sizeof t->appdb_rows - len,
+                     "%s%s %s %s%s", len ? "\n" : "", info[k].content_id,
+                     info[k].content_version,
+                     info[k].version_file_uri[0] ? "uri" : "no-uri",
+                     want && want[0] && !strcmp(want, info[k].content_id)
+                         ? " (game)" : "");
+        if (w < 0) break;
+        len += (size_t)w;
+    }
+}
+
 /* genuine installs have no readable param.json, app.db is all there is */
 static int
 merge_appdb(patchdl_title_t *arr, size_t cnt) {
@@ -483,7 +506,14 @@ merge_appdb(patchdl_title_t *arr, size_t cnt) {
     }
 
     for (size_t i = 0; i < cnt; i++) {
-        const patchdl_appinfo_t *a = patchdl_appdb_find(info, n, arr[i].title_id);
+        const patchdl_appinfo_t *a;
+        const char *want = arr[i].content_id[0] ? arr[i].content_id
+                                                : arr[i].app_content_id;
+        /* an add-on with data shares the title id: the first row may be the
+           texture pack, and its version.xml the texture pack's (#31) */
+        if (patchdl_appdb_count(info, n, arr[i].title_id) > 1)
+            appdb_rows_note(&arr[i], info, n, want);
+        a = patchdl_appdb_find_cid(info, n, arr[i].title_id, want);
         if (!a) continue;
         if (a->title_name[0])
             strncpy(arr[i].name, a->title_name, sizeof(arr[i].name) - 1);
@@ -500,7 +530,8 @@ merge_appdb(patchdl_title_t *arr, size_t cnt) {
 
     g_scan_step = "icons";
     for (size_t i = 0; i < cnt; i++) {
-        const patchdl_appinfo_t *a = patchdl_appdb_find(info, n, arr[i].title_id);
+        const patchdl_appinfo_t *a = patchdl_appdb_find_cid(info, n, arr[i].title_id,
+                                                            arr[i].content_id);
         arr[i].icon_fd = open_icon(&arr[i], a ? a->icon_path : NULL);
         if (arr[i].pkg_sign != PATCHDL_PKG_NONE)
             newer_appmeta_version(&arr[i]);

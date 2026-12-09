@@ -39,6 +39,8 @@ typedef struct {
     char             source_path[256];
     char             mount_from[256];
     char             version_file_uri[256]; /* from app.db, for version.xml */
+    char             app_content_id[64];    /* from app.json's piece names */
+    char             appdb_rows[512];       /* app.db rows when > 1, for diag */
     patchdl_source_t source_type;
     patchdl_pkg_sign_t pkg_sign;      /* for diagnostics */
     int              sideloaded;       /* Sony-signed, other installer */

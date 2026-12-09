@@ -9,6 +9,7 @@
  */
 
 #include "patchdl_verxml.h"
+#include "patchdl_appdb.h"
 #include "patchdl_net.h"
 
 #include <stdio.h>
@@ -109,8 +110,23 @@ parse_root_title_id(const char *xml, char *out, size_t sz) {
         extract_title_id(nptitleid, out, sz);
 }
 
+/* 1 if the package's URL names another content id of the same PS5 title.
+   no content id in the URL, or another title id: not ours to judge */
+static int
+foreign_content(const char *murl, const char *durl, const char *want_cid) {
+    char tid[10], got[40];
+    if (!want_cid || strlen(want_cid) != 36 || strncmp(want_cid + 7, "PPS", 3))
+        return 0;
+    memcpy(tid, want_cid + 7, 9);
+    tid[9] = '\0';
+    if (patchdl_content_id_in(murl[0] ? murl : durl, tid, got, sizeof got))
+        return 0;
+    return strcmp(got, want_cid) != 0;
+}
+
 static void
-parse_packages(const char *xml, uint32_t fw_bin, patchdl_verinfo_t *out) {
+parse_packages(const char *xml, uint32_t fw_bin, const char *want_cid,
+               patchdl_verinfo_t *out) {
     const char *p = xml;
     char root_title[16] = {0};
 
@@ -134,7 +150,8 @@ parse_packages(const char *xml, uint32_t fw_bin, patchdl_verinfo_t *out) {
         attr_val(p, tag_end, "delta_url", durl, sizeof(durl));
         attr_val(p, tag_end, "manifest_url", murl, sizeof(murl));
 
-        if (ver[0] && (sver[0] || is_ps4)) {
+        if (ver[0] && (sver[0] || is_ps4) &&
+            !foreign_content(murl, durl, want_cid)) {
             /* PS4 system_ver is a PS4 fw, never blocks on the PS5 */
             uint32_t pkg_sver = is_ps4 ? 0 : parse_hex(sver);
 
@@ -179,7 +196,8 @@ parse_packages(const char *xml, uint32_t fw_bin, patchdl_verinfo_t *out) {
 }
 
 int
-patchdl_verxml_query(const char *url, uint32_t fw_bin, patchdl_verinfo_t *out) {
+patchdl_verxml_query(const char *url, uint32_t fw_bin, const char *want_cid,
+                     patchdl_verinfo_t *out) {
     patchdl_buf_t buf;
 
     if (!url || !out) return -1;
@@ -191,7 +209,7 @@ patchdl_verxml_query(const char *url, uint32_t fw_bin, patchdl_verinfo_t *out) {
     if (patchdl_http_get(url, &buf)) return -1;
     if (!buf.data || !buf.size) { free(buf.data); return -1; }
 
-    parse_packages(buf.data, fw_bin, out);
+    parse_packages(buf.data, fw_bin, want_cid, out);
     free(buf.data);
 
     return (out->latest_version[0]) ? 0 : -1;

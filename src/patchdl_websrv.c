@@ -1573,9 +1573,9 @@ verxml_fetch_thread(void *arg) {
 
         /* version.xml URL from app.db (with UUID), resolver as fallback */
         if (t->version_file_uri[0])
-            patchdl_verxml_query(t->version_file_uri, g_fw.bin, &info);
+            patchdl_verxml_query(t->version_file_uri, g_fw.bin, t->content_id, &info);
         else if (!patchdl_resolve_url(t->title_id, url, sizeof(url)))
-            patchdl_verxml_query(url, g_fw.bin, &info);
+            patchdl_verxml_query(url, g_fw.bin, t->content_id, &info);
 
         pthread_mutex_lock(&g_mutex);
         strncpy(t->compatible_version, info.compatible_version,
@@ -3146,7 +3146,7 @@ append_dns(jbuf_t *j, const char *host) {
    download, to see where it breaks */
 static enum MHD_Result
 queue_netcheck_title(struct MHD_Connection *conn, const char *tid) {
-    char              vurl[512] = "", host[128], step[24], tid9[16];
+    char              vurl[512] = "", vcid[64] = "", host[128], step[24], tid9[16];
     char              murl[768] = "", durl[512], ptid[16], pstid[16], cid[64];
     char              nm[128], ver[16];
     patchdl_source_t  src;
@@ -3166,6 +3166,7 @@ queue_netcheck_title(struct MHD_Connection *conn, const char *tid) {
     for (size_t i = 0; i < g_title_count; i++)
         if (!strncmp(g_titles[i].title_id, tid, 9)) {
             snprintf(vurl, sizeof vurl, "%s", g_titles[i].version_file_uri);
+            snprintf(vcid, sizeof vcid, "%s", g_titles[i].content_id);
             break;
         }
     pthread_mutex_unlock(&g_mutex);
@@ -3176,7 +3177,7 @@ queue_netcheck_title(struct MHD_Connection *conn, const char *tid) {
     url_host_of(vurl, host, sizeof host);
     append_dns(&j, host);
     memset(&info, 0, sizeof info);
-    vrc = vurl[0] ? patchdl_verxml_query(vurl, g_fw.bin, &info) : -1;
+    vrc = vurl[0] ? patchdl_verxml_query(vurl, g_fw.bin, vcid, &info) : -1;
     patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
     jbuf_appendf(&j, ",\"ok\":%s,\"curl\":%d,\"http\":%ld,\"step\":",
                  vrc == 0 ? "true" : "false", curl_rc, http);
@@ -4138,6 +4139,8 @@ build_diag_json(const char *tid) {
         } else {
             jbuf_append(&j, "{\"name\":");          jbuf_append_str(&j, t->name);
             jbuf_append(&j, ",\"content_id\":");    jbuf_append_str(&j, t->content_id);
+            jbuf_append(&j, ",\"app_content_id\":"); jbuf_append_str(&j, t->app_content_id);
+            jbuf_append(&j, ",\"appdb_rows\":");    jbuf_append_str(&j, t->appdb_rows);
             jbuf_append(&j, ",\"installed\":");     jbuf_append_str(&j, t->installed_version);
             jbuf_append(&j, ",\"compatible\":");    jbuf_append_str(&j, t->compatible_version);
             jbuf_append(&j, ",\"latest\":");        jbuf_append_str(&j, t->latest_version);

@@ -22,4 +22,7 @@ typedef struct {
     char compatible_storage_title[16]; /* from the delta_url path */
 } patchdl_verinfo_t;
 
-int patchdl_verxml_query(const char *url, uint32_t fw_bin, patchdl_verinfo_t *out);
+/* want_cid: the game's content id, or NULL. PS5 packages of the same title
+   id with another content id are an add-on's, not the game's (#31) */
+int patchdl_verxml_query(const char *url, uint32_t fw_bin, const char *want_cid,
+                         patchdl_verinfo_t *out);

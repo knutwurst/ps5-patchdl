@@ -177,15 +177,17 @@ load_db(const char *uri, patchdl_appinfo_t **out, size_t *count) {
 
     /* own query, so a fw without icon0Info only loses the icons */
     if (sqlite3_prepare_v2(db,
-            "SELECT titleId, icon0Info FROM tbl_contentinfo "
+            "SELECT titleId, contentId, icon0Info FROM tbl_contentinfo "
             "WHERE icon0Info IS NOT NULL AND icon0Info != '';",
             -1, &stmt, NULL) == SQLITE_OK) {
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             const char *tid  = (const char *)sqlite3_column_text(stmt, 0);
-            const char *icon = (const char *)sqlite3_column_text(stmt, 1);
+            const char *cid  = (const char *)sqlite3_column_text(stmt, 1);
+            const char *icon = (const char *)sqlite3_column_text(stmt, 2);
             patchdl_appinfo_t *e;
             if (!tid || !icon) continue;
-            e = (patchdl_appinfo_t *)patchdl_appdb_find(arr, n, tid);
+            /* each row its own icon, an add-on's isn't the game's */
+            e = (patchdl_appinfo_t *)patchdl_appdb_find_cid(arr, n, tid, cid);
             if (!e || e->icon_path[0]) continue;
             strncpy(e->icon_path, icon, sizeof(e->icon_path) - 1);
             e->icon_path[strcspn(e->icon_path, "?")] = '\0';
@@ -223,4 +225,54 @@ patchdl_appdb_find(const patchdl_appinfo_t *arr, size_t count,
         if (!strcmp(arr[i].title_id, title_id))
             return &arr[i];
     return NULL;
+}
+
+size_t
+patchdl_appdb_count(const patchdl_appinfo_t *arr, size_t count,
+                    const char *title_id) {
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++)
+        if (!strcmp(arr[i].title_id, title_id)) n++;
+    return n;
+}
+
+const patchdl_appinfo_t *
+patchdl_appdb_find_cid(const patchdl_appinfo_t *arr, size_t count,
+                       const char *title_id, const char *content_id) {
+    if (content_id && content_id[0])
+        for (size_t i = 0; i < count; i++)
+            if (!strcmp(arr[i].title_id, title_id) &&
+                !strcmp(arr[i].content_id, content_id))
+                return &arr[i];
+    return patchdl_appdb_find(arr, count, title_id);
+}
+
+/* "UP0101-PPSA14404_00-METALGEARSOLID03": 2 letters, 4 digits, '-', the
+   title id, "_00-", 16 of [A-Z0-9] */
+int
+patchdl_content_id_in(const char *text, const char *title_id,
+                      char *out, size_t out_sz) {
+    char        key[24];
+    const char *p;
+    size_t      tl = title_id ? strlen(title_id) : 0;
+
+    if (out && out_sz) out[0] = '\0';
+    if (!text || tl != 9 || !out || out_sz < 37) return -1;
+    snprintf(key, sizeof key, "-%s_00-", title_id);
+    for (p = strstr(text, key); p; p = strstr(p + 1, key)) {
+        const char *s = p - 6, *lab = p + strlen(key);
+        int         ok = p - text >= 6;
+        for (int k = 0; ok && k < 6; k++)
+            ok = k < 2 ? (s[k] >= 'A' && s[k] <= 'Z') : (s[k] >= '0' && s[k] <= '9');
+        for (int k = 0; ok && k < 16; k++)
+            ok = (lab[k] >= 'A' && lab[k] <= 'Z') || (lab[k] >= '0' && lab[k] <= '9');
+        if (ok && ((lab[16] >= 'A' && lab[16] <= 'Z') || (lab[16] >= '0' && lab[16] <= '9')))
+            ok = 0;   /* longer than 16, not a content id */
+        if (ok) {
+            memcpy(out, s, 36);
+            out[36] = '\0';
+            return 0;
+        }
+    }
+    return -1;
 }
