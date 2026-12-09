@@ -277,7 +277,7 @@ typedef struct dl_job {
     int                in_admit;       /* admit_next has it, lock dropped */
     long long          verify_bytes;
     long long          free_bytes;     /* rc -3: free bytes on that drive */
-    int                space_install;  /* rc -3: the install needs room too */
+    int                space_install;  /* rc -3: the install needs room too, 2: on the game's drive */
     int                last_curl_rc;   /* CURLcode of the last piece */
     char               fail_step[24];  /* why the manifest fetch failed, or "" */
     long               last_http_code; /* HTTP status of the last piece */
@@ -1066,7 +1066,7 @@ download_and_install_fit(const char *dl_dir, const char *game_dir,
         if (gfree >= 0 && gfree < inst) {
             *need_out    = inst;
             *free_out    = gfree;
-            *for_install = 1;
+            *for_install = 2;   /* the game's drive, another download drive won't help */
             return 0;
         }
     }
@@ -1537,7 +1537,8 @@ build_downloads_json(void) {
         if (job->rc == -3)
             jbuf_appendf(&j, ",\"need_bytes\":%lld,\"free_bytes\":%lld%s",
                          job->need_bytes, job->free_bytes,
-                         job->space_install ? ",\"space_install\":true" : "");
+                         job->space_install == 2 ? ",\"space_install\":true,\"space_game_drive\":true"
+                         : job->space_install ? ",\"space_install\":true" : "");
         if (job->fail_step[0]) {
             jbuf_append(&j, ",\"fail_step\":");
             jbuf_append_str(&j, job->fail_step);

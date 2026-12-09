@@ -343,7 +343,7 @@ async function openDiag(titleId) {
     diagRow(Boolean(mf && mf.ok), t("diag.manifest"), mfDetail),
   ];
   if (job) rows.push(diagRow(job.state !== "error", t("diag.lastDownload"),
-    job.state === "error" ? (Number(job.rc) === -3 ? noSpaceText(job.need_bytes, job.free_bytes, job.space_install)
+    job.state === "error" ? (Number(job.rc) === -3 ? noSpaceText(job.need_bytes, job.free_bytes, job.space_install, job.space_game_drive)
       : job.fail_step ? failStepText(job) : t("diag.failedPieces"))
       : tCode("diag.jobState.", job.state, job.state)));
 
@@ -962,7 +962,7 @@ function cardNotesHtml(game) {
   const notes = [];
   const job = state.downloads.find((d) => d.title_id === game.title_id);
   if (job && job.state === "error" && Number(job.rc) === -3)
-    notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(noSpaceText(job.need_bytes, job.free_bytes, job.space_install))}</span></div>`);
+    notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(noSpaceText(job.need_bytes, job.free_bytes, job.space_install, job.space_game_drive))}</span></div>`);
   else if (job && job.state === "error")
     notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(t("card.downloadFailed"))}${job.fail_step ? " " + escapeHtml(failStepText(job)) : ""}</span>
       <button type="button" class="link-button" data-diag="${escapeHtml(game.title_id)}">${t("card.details")}</button></div>`);
@@ -1112,7 +1112,7 @@ function reconcileFromJobs(jobs) {
       // server keeps partial + sidecar after giving up, so offer Resume/Cancel
       const bytes = Number(j.bytes) || 0;
       if (Number(j.rc) === -3) {
-        if (!g._spaceWarned) showToast(t("toast.nameMessage", { name: g.name, message: noSpaceText(j.need_bytes, j.free_bytes, j.space_install) }));
+        if (!g._spaceWarned) showToast(t("toast.nameMessage", { name: g.name, message: noSpaceText(j.need_bytes, j.free_bytes, j.space_install, j.space_game_drive) }));
         g._spaceWarned = true;
       } else if (g._wasActive) {
         const why = j.fail_step ? ` ${failStepText(j)}` : "";
@@ -1750,9 +1750,10 @@ async function postJson(url, body) {
 }
 
 // server keeps 2 GB free on top of the package. install: the download fit,
-// the install afterwards wouldn't
-function noSpaceText(need, free, install) {
-  return t(install ? "reason.noSpaceInstall" : "reason.noSpace",
+// the install afterwards wouldn't. gameDrive: the install lands next to the
+// game, another download drive changes nothing (#30)
+function noSpaceText(need, free, install, gameDrive) {
+  return t(gameDrive ? "reason.noSpaceGameDrive" : install ? "reason.noSpaceInstall" : "reason.noSpace",
     { need: formatBytes(need), free: formatBytes(free) });
 }
 
