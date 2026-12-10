@@ -425,10 +425,13 @@ function bindElements() {
   Object.assign(els, {
     firmwareValue: document.getElementById("firmwareValue"),
     firmwareBuild: document.getElementById("firmwareBuild"),
+    addressValue: document.getElementById("addressValue"),
+    addressPort: document.getElementById("addressPort"),
     dnsValue: document.getElementById("dnsValue"),
     resolverValue: document.getElementById("resolverValue"),
     spaceValue: document.getElementById("spaceValue"),
     downloadDirValue: document.getElementById("downloadDirValue"),
+    railAddr: document.getElementById("railAddr"),
     railFw: document.getElementById("railFw"),
     railSpace: document.getElementById("railSpace"),
     gameGrid: document.getElementById("gameGrid"),
@@ -608,6 +611,15 @@ function renderStatus() {
     els.downloadDirValue.querySelector("button").addEventListener("click", () => setView("settings"));
   } else {
     els.downloadDirValue.textContent = state.status.download_dir || state.config.download_dir || t("metric.downloadTarget");
+  }
+  // the console's address, to open the UI from another device
+  const ip = state.status.lan_ip;
+  const port = state.status.http_port || 12880;
+  els.addressValue.textContent = ip || "--";
+  els.addressPort.textContent = t("metric.addressPort", { port });
+  if (els.railAddr) {
+    els.railAddr.hidden = !ip;
+    els.railAddr.textContent = ip ? `${ip}:${port}` : "";
   }
   if (els.railFw) els.railFw.textContent = `FW ${state.status.firmware || "--"}`;
   if (els.railSpace) els.railSpace.textContent = t("rail.free", { space });

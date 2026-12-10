@@ -248,9 +248,13 @@ h2 { font-size: 18px; line-height: 1.2; }
 
 .status-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 18px;
+}
+
+@media (max-width: 1280px) {
+  .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* global download banner, only while something is queued or running */
@@ -1059,6 +1063,7 @@ pre {
   .nav-list { display: flex; gap: 6px; }
   .rail-foot { display: none; }
   .status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .status-strip .metric:last-child { grid-column: 1 / -1; }
 }
 
 @media (max-width: 720px) {
