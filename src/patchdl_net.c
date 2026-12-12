@@ -91,10 +91,12 @@ static _Thread_local struct {
     char step[24];
     int  curl_rc;
     long http_code;
+    char redirect_host[256];   /* last redirect target, kept across set_last */
 } g_last;
 
 static void
 set_last(const char *step, int curl_rc, long http_code) {
+    if (!step[0] && !curl_rc && !http_code) g_last.redirect_host[0] = '\0';
     snprintf(g_last.step, sizeof g_last.step, "%s", step);
     g_last.curl_rc   = curl_rc;
     g_last.http_code = http_code;
@@ -136,6 +138,11 @@ patchdl_http_last_error(char *step, size_t step_sz, int *curl_rc, long *http_cod
     if (step && step_sz) snprintf(step, step_sz, "%s", g_last.step);
     if (curl_rc) *curl_rc = g_last.curl_rc;
     if (http_code) *http_code = g_last.http_code;
+}
+
+const char *
+patchdl_http_last_redirect_host(void) {
+    return g_last.redirect_host;
 }
 
 /* PS5 manifests use SHA-256, PS4 ones SHA-1 (40 hex digits) */
@@ -231,31 +238,20 @@ http_get_retrying(const char *url, patchdl_buf_t *out) {
     return rc;
 }
 
-static int
-http_get_ranged(const char *url, patchdl_buf_t *out, const char *range) {
-    CURL             *curl;
-    CURLcode          res;
-    char              host[256];
-    struct curl_slist *resolve_list = NULL;
-    struct curl_blob  ca_blob;
+/* one hop, no redirects. *next gets the Location of a 3xx */
+static CURLcode
+http_get_hop(const char *url, const char *host, int plain, patchdl_buf_t *out,
+             const char *range, long *http_code, char *next, size_t next_sz) {
+    CURL              *curl;
+    CURLcode           res;
+    struct curl_slist *resolve_list;
+    struct curl_blob   ca_blob;
+    char              *loc = NULL;
 
-    int plain = !strncmp(url, "http://", 7);
-    long http_code = 0;
-
-    set_last("", 0, 0);
-    if (url_host(url, host, sizeof(host))) { set_last("bad_url", 0, 0); return -1; }
-    if (!host_allowed(host)) { set_last("host_not_allowed", 0, 0); return -1; }
-    if (plain && strcasecmp(host, PLAIN_HTTP_HOST)) { set_last("http_not_allowed", 0, 0); return -1; }
-    if (!(resolve_list = resolve_list_for(host))) { set_last("dns", 0, 0); return -1; }
-
-    {
-        size_t caller_max = out->max;
-        memset(out, 0, sizeof(*out));
-        out->max = caller_max;
-    }
-
+    next[0] = '\0';
+    if (!(resolve_list = resolve_list_for(host))) return CURLE_COULDNT_RESOLVE_HOST;
     curl = curl_easy_init();
-    if (!curl) { curl_slist_free_all(resolve_list); return -1; }
+    if (!curl) { curl_slist_free_all(resolve_list); return CURLE_OUT_OF_MEMORY; }
 
     /* trust only the embedded SCEI root */
     ca_blob.data  = (void *)PATCHDL_SCEI_DNAS_ROOT_PEM;
@@ -273,20 +269,83 @@ http_get_ranged(const char *url, patchdl_buf_t *out, const char *range) {
        them at the default level, the chain is still checked against the root */
     curl_easy_setopt(curl, CURLOPT_SSL_CIPHER_LIST, "DEFAULT@SECLEVEL=0");
     curl_easy_setopt(curl, CURLOPT_TIMEOUT,         15L);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION,  1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS,       3L);
-    /* redirects stay on https, plain http only for PLAIN_HTTP_HOST */
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR,       plain ? "http" : "https");
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    /* redirects are followed by the caller: curl would resolve a new host
+       with the console's DNS, which often blocks Sony */
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION,  0L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR,   plain ? "http" : "https");
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL,        1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT,       "patchdl/1.0");
     if (range) curl_easy_setopt(curl, CURLOPT_RANGE, range);
 
     res = curl_easy_perform(curl);
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_code);
+    if (res == CURLE_OK && *http_code >= 300 && *http_code < 400 &&
+        curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &loc) == CURLE_OK && loc)
+        snprintf(next, next_sz, "%s", loc);
     note_curl_result(host, res);
     curl_easy_cleanup(curl);
     curl_slist_free_all(resolve_list);
+    return res;
+}
+
+/* any playstation.net host. only for https redirects, the pinned SCEI
+   root still has to sign the cert */
+static int
+sony_host(const char *host) {
+    static const char dom[] = ".playstation.net";
+    size_t hl = strlen(host), dl = sizeof dom - 1;
+    return hl > dl && !strcasecmp(host + hl - dl, dom);
+}
+
+/* a redirect may go to https on a Sony host, or to plain http on
+   PLAIN_HTTP_HOST. anything else (an ISP or DNS filter block page, say)
+   is refused and its host noted for the diagnostics */
+static int
+http_get_ranged(const char *url, patchdl_buf_t *out, const char *range) {
+    char     cur[1024], next[1024], host[256];
+    long     http_code = 0;
+    CURLcode res = CURLE_OK;
+    size_t   caller_max = out->max;
+
+    set_last("", 0, 0);
+    if (snprintf(cur, sizeof cur, "%s", url) >= (int)sizeof cur) {
+        set_last("bad_url", 0, 0);
+        return -1;
+    }
+    for (int hop = 0; ; hop++) {
+        int plain = !strncmp(cur, "http://", 7);
+
+        if (url_host(cur, host, sizeof(host))) {
+            set_last(hop ? "redirect" : "bad_url", 0, http_code);
+            return -1;
+        }
+        if (hop) snprintf(g_last.redirect_host, sizeof g_last.redirect_host, "%s", host);
+        if (strncmp(cur, "https://", 8) && !plain) {
+            set_last(hop ? "redirect" : "bad_url", CURLE_UNSUPPORTED_PROTOCOL, http_code);
+            return -1;
+        }
+        if (!host_allowed(host) && !(hop && !plain && sony_host(host))) {
+            set_last(hop ? "redirect" : "host_not_allowed", 0, http_code);
+            return -1;
+        }
+        if (plain && strcasecmp(host, PLAIN_HTTP_HOST)) {
+            set_last(hop ? "redirect" : "http_not_allowed", 0, http_code);
+            return -1;
+        }
+        if (hop > 3) { set_last("redirect", CURLE_TOO_MANY_REDIRECTS, http_code); return -1; }
+
+        free(out->data);
+        memset(out, 0, sizeof(*out));
+        out->max = caller_max;
+        http_code = 0;
+        res = http_get_hop(cur, host, plain, out, range, &http_code, next, sizeof next);
+        if (res == CURLE_COULDNT_RESOLVE_HOST && !out->data && http_code == 0) {
+            set_last("dns", 0, 0);
+            return -1;
+        }
+        if (res != CURLE_OK || !next[0]) break;
+        snprintf(cur, sizeof cur, "%s", next);
+    }
 
     if (res != CURLE_OK) {
         /* http_get_retrying retries connect, timeout and network */
@@ -1257,6 +1316,11 @@ patchdl_http_get_range(const char *url, long long offset, long long len,
                        patchdl_buf_t *out) {
     (void)url; (void)offset; (void)len; (void)out;
     return -1;
+}
+
+const char *
+patchdl_http_last_redirect_host(void) {
+    return "";
 }
 
 void

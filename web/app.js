@@ -1147,6 +1147,7 @@ function failStepText(j) {
   // connect: DNS worked, but nobody took the connection
   const step = j.fail_step === "connect" ? "network" : j.fail_step;
   const key = `failstep.${step}`;
+  if (step === "redirect" && j.redirect_host) return t("failstep.redirectTo", { host: j.redirect_host });
   return step && step !== "unknown" && tHas(key)
     ? t(key, { http })
     : t("failstep.unknown", { step });

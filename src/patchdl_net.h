@@ -63,6 +63,9 @@ int  patchdl_fetch_manifest(const char *manifest_url, patchdl_manifest_t *out);
 /* per thread: why the last get/fetch_manifest failed. step "" on success,
    else "dns", "connect", "tls", "timeout", "bad_manifest" and friends */
 void patchdl_http_last_error(char *step, size_t step_sz, int *curl_rc, long *http_code);
+/* per thread: host of the last redirect target ("" if none), also when
+   the redirect was refused */
+const char *patchdl_http_last_redirect_host(void);
 
 void patchdl_manifest_free(patchdl_manifest_t *m);
 

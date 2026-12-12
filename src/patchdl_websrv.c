@@ -280,6 +280,7 @@ typedef struct dl_job {
     int                space_install;  /* rc -3: the install needs room too, 2: on the game's drive */
     int                last_curl_rc;   /* CURLcode of the last piece */
     char               fail_step[24];  /* why the manifest fetch failed, or "" */
+    char               redirect_host[128];  /* where a refused redirect pointed */
     long               last_http_code; /* HTTP status of the last piece */
     struct dl_job     *next;
 } dl_job_t;
@@ -1543,6 +1544,10 @@ build_downloads_json(void) {
             jbuf_append(&j, ",\"fail_step\":");
             jbuf_append_str(&j, job->fail_step);
         }
+        if (job->redirect_host[0]) {
+            jbuf_append(&j, ",\"redirect_host\":");
+            jbuf_append_str(&j, job->redirect_host);
+        }
         jbuf_append(&j, "}");
     }
     jbuf_append(&j, "]");
@@ -2365,6 +2370,7 @@ admit_next(void) {
     char               q_title[32];
     unsigned char     *pre_done = NULL;   /* pieces proven good by hash */
     char               fstep[24] = "";
+    char               fredir[128] = "";
     int                fcurl = 0;
     long               fhttp = 0;
     int                adopted = 0;
@@ -2393,6 +2399,7 @@ admit_next(void) {
     if (is_manifest) {
         if (patchdl_fetch_manifest(murl, &mf) != 0 || mf.count <= 0) {
             patchdl_http_last_error(fstep, sizeof fstep, &fcurl, &fhttp);
+            snprintf(fredir, sizeof fredir, "%s", patchdl_http_last_redirect_host());
             if (!fstep[0]) snprintf(fstep, sizeof fstep, "manifest");
         } else {
             total = mf.total;
@@ -2483,6 +2490,8 @@ admit_next(void) {
             q->space_install = space_inst;
             /* tells a blocked host from TLS or HTTP trouble */
             snprintf(q->fail_step, sizeof q->fail_step, "%s", fstep);
+            snprintf(q->redirect_host, sizeof q->redirect_host, "%s",
+                     strcmp(fstep, "redirect") ? "" : fredir);
             q->last_curl_rc   = fcurl;
             q->last_http_code = fhttp;
         }
@@ -2497,6 +2506,7 @@ admit_next(void) {
     q->done_bytes = 0; q->pieces_failed = 0; q->rc = 0;
     q->last_curl_rc = 0; q->last_http_code = 0;
     q->fail_step[0] = '\0';
+    q->redirect_host[0] = '\0';
 
     q->mf = mf; q->ps = ps; q->bitmap = bitmap; q->fd = fd; q->total = total;
     for (int i = 0; i < mf.count; i++) q->ps[i].slot = -1;
