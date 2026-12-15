@@ -219,11 +219,16 @@ async function openVersions(titleId) {
       <div class="sheet-body"><div class="vskeleton" aria-busy="true"><i></i><i></i><i></i></div>
         <p class="visually-hidden" role="status">${t("versions.loading")}</p></div>`, "verTitle", "is-sheet");
 
-  const data = await fetchJson(`/api/versions?title=${encodeURIComponent(titleId)}`);
+  const data = await fetchJsonAny(`/api/versions?title=${encodeURIComponent(titleId)}`);
   if (!document.contains(wrap)) return;
   const body = wrap.querySelector(".sheet-body");
   if (!data || !data.ok) {
-    body.innerHTML = `<div class="callout is-warn">${icon("alert")}<span>${t("versions.loadFailed")}</span></div>`;
+    // stage and transfer result of the failed lookup, to tell a slow catalog from a changed one
+    const why = data && data.stage
+      ? `<br><em>${escapeHtml(t("versions.loadFailedDetail", {
+          stage: data.stage, step: data.step || "-", http: data.http || 0, curl: data.curl || 0 }))}</em>`
+      : "";
+    body.innerHTML = `<div class="callout is-warn">${icon("alert")}<span>${t("versions.loadFailed")}${why}</span></div>`;
     return;
   }
   const rows = (data.versions || []).slice().sort((a, b) => (a.version < b.version ? 1 : -1));
@@ -288,6 +293,14 @@ function openDiagFromHash() {
   history.replaceState(null, "", location.pathname + location.search);
   if (m[1] === "diag") openDiag(m[2]);
   else openVersions(m[2]);
+}
+
+// like fetchJson, but also returns the JSON body of an error response
+async function fetchJsonAny(url) {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    return await r.json();
+  } catch (_) { return null; }
 }
 
 async function fetchJson(url) {

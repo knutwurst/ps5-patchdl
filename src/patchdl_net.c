@@ -379,9 +379,12 @@ http_external(const char *url, const char *method,
     char              host[256];
     struct curl_slist *resolve_list = NULL;
     struct curl_slist *headers      = NULL;
+    long              status       = 0;
 
-    if (url_host(url, host, sizeof(host))) return -1;
-    if (!(resolve_list = resolve_list_for(host))) return -1;
+    /* why it failed, for patchdl_http_last_error */
+    set_last("", 0, 0);
+    if (url_host(url, host, sizeof(host))) { set_last("bad_url", 0, 0); return -1; }
+    if (!(resolve_list = resolve_list_for(host))) { set_last("dns", 0, 0); return -1; }
 
     {
         size_t caller_max = out->max;
@@ -390,7 +393,7 @@ http_external(const char *url, const char *method,
     }
 
     curl = curl_easy_init();
-    if (!curl) { curl_slist_free_all(resolve_list); return -1; }
+    if (!curl) { set_last("curl_init", 0, 0); curl_slist_free_all(resolve_list); return -1; }
 
     curl_easy_setopt(curl, CURLOPT_URL,             url);
     curl_easy_setopt(curl, CURLOPT_RESOLVE,         resolve_list);
@@ -419,6 +422,15 @@ http_external(const char *url, const char *method,
     }
 
     res = curl_easy_perform(curl);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    /* a timeout can come after the headers: the status is kept as well */
+    set_last(res == CURLE_OPERATION_TIMEDOUT ? "timeout" :
+             res == CURLE_COULDNT_CONNECT ? "connect" :
+             res == CURLE_PEER_FAILED_VERIFICATION ||
+             res == CURLE_SSL_CONNECT_ERROR ? "tls" :
+             res == CURLE_WRITE_ERROR ? "bad_reply" :     /* over the size cap */
+             res != CURLE_OK ? "network" :
+             status >= 400 ? "http_status" : "", (int)res, status);
     note_curl_result(host, res);
     curl_easy_cleanup(curl);
     curl_slist_free_all(resolve_list);

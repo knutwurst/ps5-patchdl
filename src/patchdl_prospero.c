@@ -119,7 +119,7 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
     if (!buf.data) return -1;
     if (extract_key(buf.data, key, sizeof(key))) {
         free(buf.data);
-        return -1;
+        return -2;
     }
     free(buf.data);
 
@@ -132,11 +132,11 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
     buf.max = BUF_MAX;
     if (patchdl_http_post_external(url,
             "application/x-www-form-urlencoded; charset=UTF-8",
-            body, &buf)) return -1;
-    if (!buf.data) return -1;
+            body, &buf)) return -3;
+    if (!buf.data) return -3;
     if (!json_success(buf.data)) {
         free(buf.data);
-        return -1;
+        return -4;
     }
 
     /* entries start at "is_latest", copy each one out so a lookup can't

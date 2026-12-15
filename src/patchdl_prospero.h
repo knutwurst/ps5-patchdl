@@ -36,6 +36,8 @@ typedef struct {
 
 const char *patchdl_patchsite_base(const char *title_id);
 
-/* in site order, newest first */
+/* in site order, newest first. Errors: -1 title page request, -2 page
+   without the key, -3 version list request, -4 list declined. For the
+   transfer details see patchdl_http_last_error */
 int patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
                                int max, int *count);

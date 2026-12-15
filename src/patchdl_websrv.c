@@ -3100,10 +3100,21 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
 
     if (!(list = calloc(PATCHSITE_MAX_VERSIONS, sizeof *list)))
         return queue_text(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "oom");
-    if (patchdl_patchsite_versions(tid9, list, PATCHSITE_MAX_VERSIONS, &n)) {
+    int rc = patchdl_patchsite_versions(tid9, list, PATCHSITE_MAX_VERSIONS, &n);
+    if (rc) {
+        char step[32] = "";
+        int  curl_rc = 0;
+        long http = 0;
+        patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
         free(list);
-        return queue_json(conn, MHD_HTTP_BAD_GATEWAY,
-                          "{\"ok\":false,\"reason\":\"versions_unavailable\"}");
+        /* the stage and transfer result tell a slow catalog from a changed page */
+        jbuf_appendf(&j, "{\"ok\":false,\"reason\":\"versions_unavailable\","
+                         "\"stage\":\"%s\",\"http\":%ld,\"curl\":%d,\"step\":",
+                     rc == -2 ? "page_format" : rc == -3 ? "list" :
+                     rc == -4 ? "list_declined" : "page", http, curl_rc);
+        jbuf_append_str(&j, step);
+        jbuf_append(&j, "}");
+        return queue_json_owned(conn, MHD_HTTP_BAD_GATEWAY, j.buf);
     }
     jbuf_append(&j, "{\"ok\":true,\"site\":");
     jbuf_append_str(&j, ps4 ? "Orbis Patches" : "Prospero Patches");
