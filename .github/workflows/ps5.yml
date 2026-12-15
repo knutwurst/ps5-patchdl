@@ -129,6 +129,30 @@ jobs:
           path: ${{ steps.package.outputs.archive_name }}
           if-no-files-found: error
 
+      # the ELF on its own and payloads.json for the Payload Manager's custom
+      # sources, only for tags
+      - name: Create payload files
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir payload
+          cp patchdl-ps5.elf "payload/patchdl_${version}.elf"
+          python3 scripts/gen_payloads_json.py \
+            --version "${version}" --tag "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --elf "payload/patchdl_${version}.elf" --out payload/payloads.json
+          cat payload/payloads.json
+
+      - name: Upload payload files
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: payload
+          path: payload/*
+          if-no-files-found: error
+
   release:
     needs: build
     permissions:
@@ -142,9 +166,17 @@ jobs:
           name: ${{ needs.build.outputs.archive_name }}
           path: dist
 
+      - name: Download payload files
+        uses: actions/download-artifact@v4
+        with:
+          name: payload
+          path: payload
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
-          files: dist/${{ needs.build.outputs.archive_name }}
+          files: |
+            dist/${{ needs.build.outputs.archive_name }}
+            payload/*
