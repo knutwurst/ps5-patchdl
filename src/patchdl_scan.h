@@ -49,6 +49,7 @@ typedef struct {
     char             compatible_version[16];
     char             latest_version[16];
     char             latest_required_fw[16];
+    char             latest_required_ps4[16]; /* PS4 titles only */
     char             patch_url[512];   /* manifest_url, else pkg URL */
     char             delta_url[512];   /* DP.pkg bootstrap URL */
     char             patch_title_id[16]; /* target title id from version.xml */

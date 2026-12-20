@@ -1404,6 +1404,8 @@ build_titles_json(void) {
             jbuf_append_ver_or_null(&j, t->latest_version);
         jbuf_append(&j, ",\"latest_required_fw\":");
             jbuf_append_ver_or_null(&j, t->latest_required_fw);
+        jbuf_append(&j, ",\"latest_required_ps4\":");
+            jbuf_append_ver_or_null(&j, t->latest_required_ps4);
         jbuf_append(&j, ",\"source_type\":");
             jbuf_append_str(&j, patchdl_source_str(t->source_type));
         jbuf_append(&j, t->icon_fd >= 0 ? ",\"has_icon\":true" : ",\"has_icon\":false");
@@ -1590,6 +1592,8 @@ verxml_fetch_thread(void *arg) {
                 sizeof(t->latest_version) - 1);
         strncpy(t->latest_required_fw, info.latest_required_fw,
                 sizeof(t->latest_required_fw) - 1);
+        strncpy(t->latest_required_ps4, info.latest_required_ps4,
+                sizeof(t->latest_required_ps4) - 1);
         strncpy(t->patch_url,          info.compatible_url,
                 sizeof(t->patch_url) - 1);
         strncpy(t->delta_url,          info.delta_url,
@@ -5315,6 +5319,7 @@ carry_title_state(patchdl_title_t *dst, const patchdl_title_t *src, int recheck)
     memcpy(dst->compatible_version, src->compatible_version, sizeof dst->compatible_version);
     memcpy(dst->latest_version, src->latest_version, sizeof dst->latest_version);
     memcpy(dst->latest_required_fw, src->latest_required_fw, sizeof dst->latest_required_fw);
+    memcpy(dst->latest_required_ps4, src->latest_required_ps4, sizeof dst->latest_required_ps4);
     memcpy(dst->patch_url, src->patch_url, sizeof dst->patch_url);
     memcpy(dst->delta_url, src->delta_url, sizeof dst->delta_url);
     memcpy(dst->patch_title_id, src->patch_title_id, sizeof dst->patch_title_id);

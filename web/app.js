@@ -970,7 +970,9 @@ function versionTrackHtml(game) {
     parts.push(step(target, offered, "", "is-target"));
   } else if (game.status === "available" && game.compatible_version) {
     offered = game.compatible_version;
-    parts.push(step(target, offered, "", "is-target"));
+    const ps4Need = game.latest_required_ps4 && offered === game.latest_version
+      ? t("card.needsPs4Sys", { fw: escapeHtml(game.latest_required_ps4) }) : "";
+    parts.push(step(target, offered, ps4Need, "is-target"));
   } else if (hasOlderPatch(game)) {
     offered = game.prospero_version;
     parts.push(step(target, offered,
@@ -978,7 +980,8 @@ function versionTrackHtml(game) {
   }
   if (game.latest_version && game.latest_version !== offered && game.latest_version !== game.installed_version)
     parts.push(step(t("card.lblNewest"), game.latest_version,
-      game.latest_required_fw ? t("card.needsFw", { fw: escapeHtml(game.latest_required_fw) }) : "", "is-dim"));
+      game.latest_required_ps4 ? t("card.needsPs4Sys", { fw: escapeHtml(game.latest_required_ps4) })
+        : game.latest_required_fw ? t("card.needsFw", { fw: escapeHtml(game.latest_required_fw) }) : "", "is-dim"));
   const arrow = `<span class="vtrack-arrow">${icon("arrow")}</span>`;
   return `<div class="vtrack">${offered ? parts[0] + arrow + parts.slice(1).join("") : parts.join("")}</div>`;
 }

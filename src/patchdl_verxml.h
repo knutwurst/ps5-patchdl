@@ -16,6 +16,7 @@ typedef struct {
     char compatible_version[16]; /* newest with system_ver <= fw_bin */
     char latest_version[16];
     char latest_required_fw[16]; /* "11.60" */
+    char latest_required_ps4[16]; /* PS4 system software, "14.02" (#40) */
     char compatible_url[512];    /* manifest_url, else delta_url */
     char delta_url[512];         /* DP.pkg, always a PKG, never JSON */
     char compatible_title[16];

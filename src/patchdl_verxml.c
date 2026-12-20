@@ -157,9 +157,15 @@ parse_packages(const char *xml, uint32_t fw_bin, const char *want_cid,
 
             if (!out->latest_version[0] || ver_gt(ver, out->latest_version)) {
                 strncpy(out->latest_version, ver, sizeof(out->latest_version) - 1);
-                if (is_ps4)
+                if (is_ps4) {
                     out->latest_required_fw[0] = '\0';
-                else
+                    /* shown only, no block: which PS4 system a PS5 runs is not known */
+                    if (sver[0])
+                        fw_bin_to_str(parse_hex(sver), out->latest_required_ps4,
+                                      sizeof(out->latest_required_ps4));
+                    else
+                        out->latest_required_ps4[0] = '\0';
+                } else
                     fw_bin_to_str(pkg_sver, out->latest_required_fw,
                                   sizeof(out->latest_required_fw));
             }
