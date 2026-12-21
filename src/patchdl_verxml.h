@@ -12,6 +12,10 @@
 
 #include <stdint.h>
 
+/* the last PS4 retail firmware is 12.52. A PS4 requirement above it is a
+   PS5 firmware number and limits the PS5 like a PS5 game's (#40) */
+#define PATCHDL_PS4_FW_MAX 0x12520000u
+
 typedef struct {
     char compatible_version[16]; /* newest with system_ver <= fw_bin */
     char latest_version[16];

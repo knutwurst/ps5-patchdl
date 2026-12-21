@@ -255,7 +255,7 @@ async function openVersions(titleId) {
     ${section(t("versions.available"), ok, (r) => row(r,
       `<button type="button" class="row-button is-update" data-pick="${escapeHtml(r.version)}" data-size="${escapeHtml(r.size || "")}">${icon("download")}${t("versions.get")}</button>`))}
     ${section(t("versions.needsFwGroup"), locked, (r) => row(r,
-      `<span class="vbadge is-warn">${icon("lock")}${t("card.needsFw", { fw: escapeHtml(r.fw || "?") })}</span>`))}
+      `<span class="vbadge is-warn">${icon("lock")}${needsFwText(data.ps4, r.fw || "?")}</span>`))}
     ${installed.length ? `<ul class="vlist vcurrent">${installed.map((r) => row(r,
       `<span class="vbadge is-ok">${icon("check")}${t("versions.installedGroup")}</span>`)).join("")}</ul>` : ""}
     ${older.length ? `
@@ -753,6 +753,13 @@ function renderGames() {
 }
 
 function isPs4(game) { return (game.title_id || "").startsWith("CUSA"); }
+// PS4 updates name the PS4 system software, PS5 ones the console firmware
+function needsFwText(ps4, fw) {
+  // above 12.52 no PS4 firmware exists: the number is a PS5 firmware, so name it that way
+  const [maj, min] = String(fw).split(".").map((x) => parseInt(x, 16));
+  const ps5Scale = !(maj < 0x12 || (maj === 0x12 && (min || 0) <= 0x52));
+  return t(ps4 && !ps5Scale ? "card.needsPs4Sys" : "card.needsFw", { fw: escapeHtml(fw) });
+}
 
 function gameCategory(game) {
   const policy = sourcePolicy(game);
@@ -928,7 +935,7 @@ function primaryButton(game) {
   if (canGetOlderPatch(game) && hasSavedLink(game, game.prospero_version))
     return { label: t("btn.download"), action: "saved", variant: "update", hint: t("btn.downloadHint") };
   if (canGetOlderPatch(game))
-    return { label: t("btn.oldFw"), action: "guide", variant: "update", hint: t("btn.oldFwHint", { version: game.prospero_version }) };
+    return { label: t("btn.oldFw"), action: "guide", variant: "update", hint: t("btn.oldFwHint", { version: game.prospero_version, site: isPs4(game) ? "Orbis Patches" : "Prospero Patches" }) };
   if (game.resumable && isDownloadAllowed(game))
     return { label: t("btn.resume"), action: "download", variant: "update", hint: t("btn.resumeHint") };
   const hasPatch = game.status === "available" || Boolean(game.manual_version);
@@ -971,17 +978,17 @@ function versionTrackHtml(game) {
   } else if (game.status === "available" && game.compatible_version) {
     offered = game.compatible_version;
     const ps4Need = game.latest_required_ps4 && offered === game.latest_version
-      ? t("card.needsPs4Sys", { fw: escapeHtml(game.latest_required_ps4) }) : "";
+      ? needsFwText(true, game.latest_required_ps4) : "";
     parts.push(step(target, offered, ps4Need, "is-target"));
   } else if (hasOlderPatch(game)) {
     offered = game.prospero_version;
     parts.push(step(target, offered,
-      game.prospero_required_fw ? t("card.needsFw", { fw: escapeHtml(game.prospero_required_fw) }) : "", "is-target"));
+      game.prospero_required_fw ? needsFwText(isPs4(game), game.prospero_required_fw) : "", "is-target"));
   }
   if (game.latest_version && game.latest_version !== offered && game.latest_version !== game.installed_version)
     parts.push(step(t("card.lblNewest"), game.latest_version,
-      game.latest_required_ps4 ? t("card.needsPs4Sys", { fw: escapeHtml(game.latest_required_ps4) })
-        : game.latest_required_fw ? t("card.needsFw", { fw: escapeHtml(game.latest_required_fw) }) : "", "is-dim"));
+      game.latest_required_fw ? needsFwText(isPs4(game), game.latest_required_fw)
+        : game.latest_required_ps4 ? needsFwText(true, game.latest_required_ps4) : "", "is-dim"));
   const arrow = `<span class="vtrack-arrow">${icon("arrow")}</span>`;
   return `<div class="vtrack">${offered ? parts[0] + arrow + parts.slice(1).join("") : parts.join("")}</div>`;
 }
@@ -2133,6 +2140,7 @@ function openGuide(game, fromLink = false, pick = null) {
     const why = pick.chosen
       ? t("guide.whyChosen", { site, version: ver, size })
       : t("guide.whyOld", {
+          site,
           latest: escapeHtml(game.latest_version || t("guide.newestPatch")),
           fw: escapeHtml(game.latest_required_fw || "?"),
           version: ver,

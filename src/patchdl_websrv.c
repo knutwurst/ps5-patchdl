@@ -3130,7 +3130,7 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
         const char *state =
             inst[0] && !strcmp(list[i].version, inst)  ? "installed"
           : inst[0] && strcmp(list[i].version, inst) < 0 ? "older"
-          : !ps4 && list[i].fw_bin > g_fw.bin          ? "needs_fw"
+          : list[i].fw_bin > g_fw.bin                  ? "needs_fw"
                                                        : "ok";
         jbuf_append(&j, i ? ",{\"version\":" : "{\"version\":");
         jbuf_append_str(&j, list[i].version);
@@ -3139,7 +3139,7 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
         jbuf_append(&j, ",\"state\":"); jbuf_append_str(&j, state);
         /* an older one may still need newer firmware */
         jbuf_appendf(&j, ",\"fw_ok\":%s",
-                     !ps4 && list[i].fw_bin > g_fw.bin ? "false" : "true");
+                     list[i].fw_bin > g_fw.bin ? "false" : "true");
         jbuf_append(&j, "}");
     }
     jbuf_append(&j, "]}");

@@ -16,9 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* the last PS4 retail firmware is 12.52 */
-#define PS4_FW_MAX 0x12520000u
-
 static void
 fw_bin_to_str(uint32_t bin, char *out, size_t sz) {
     /* 0x10200006 is "10.20", same as patchdl_fw */
@@ -155,13 +152,13 @@ parse_packages(const char *xml, uint32_t fw_bin, const char *want_cid,
 
         if (ver[0] && (sver[0] || is_ps4) &&
             !foreign_content(murl, durl, want_cid)) {
-            /* A PS4 system_ver up to PS4_FW_MAX is a PS4 firmware and never
+            /* A PS4 system_ver up to PATCHDL_PS4_FW_MAX is a PS4 firmware and never
                blocks. Above it, no PS4 firmware ever reached that number,
                so it is a PS5 number: compared with the PS5 firmware, like a
                PS5 game's. No Man's Sky 07.16 (14.02) and Fallout 4 1.46
                (14.00) fail to start on 13.60 (#40). */
             uint32_t pkg_sver = parse_hex(sver);
-            if (is_ps4 && pkg_sver <= PS4_FW_MAX) pkg_sver = 0;
+            if (is_ps4 && pkg_sver <= PATCHDL_PS4_FW_MAX) pkg_sver = 0;
 
             if (!out->latest_version[0] || ver_gt(ver, out->latest_version)) {
                 strncpy(out->latest_version, ver, sizeof(out->latest_version) - 1);

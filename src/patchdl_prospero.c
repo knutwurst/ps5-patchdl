@@ -10,6 +10,7 @@
 
 #include "patchdl_prospero.h"
 #include "patchdl_net.h"
+#include "patchdl_verxml.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -168,9 +169,19 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
                 snprintf(v->required_fw, sizeof v->required_fw, "?");
             }
         } else {
-            /* PS4 firmware, doesn't limit the PS5 */
+            /* "13.52" is 0x13520000. Up to the last PS4 firmware it is a
+               PS4 number and doesn't limit the PS5, above it it does (#40) */
+            unsigned a = 0, b = 0;
             snprintf(v->required_fw, sizeof v->required_fw, "%s", fw);
-            v->fw_bin = 0;
+            if (!fw[0]) {
+                v->fw_bin = 0;              /* no requirement listed */
+            } else if (sscanf(fw, "%x.%x", &a, &b) != 2) {
+                v->fw_bin = 0xFFFFFFFFu;    /* unreadable: too new, don't guess */
+                snprintf(v->required_fw, sizeof v->required_fw, "?");
+            } else {
+                v->fw_bin = (a << 24) | (b << 16);
+                if (v->fw_bin <= PATCHDL_PS4_FW_MAX) v->fw_bin = 0;
+            }
         }
         n++;
     }
