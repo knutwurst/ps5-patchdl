@@ -73,20 +73,36 @@ snapshot_appdb(void) {
 
 #define APPDB_MAX 1024
 
-/* flat AppInfoJson only. Sony pads VERSION_FILE_URI with spaces */
+/* where the value of key starts. AppInfoJson has two shapes:
+     flat (fw 11+):          "APP_VER":"01.04"
+     field_list (5.00-10.x): {"data":"01.04","key":"APP_VER",...} */
+static const char *
+json_find(const char *json, const char *key) {
+    char        needle[64];
+    const char *hit, *entry, *data;
+
+    snprintf(needle, sizeof(needle), "\"key\":\"%s\"", key);
+    hit = strstr(json, needle);
+    if (hit) {
+        entry = hit;
+        while (entry > json && *entry != '{') entry--;
+        data = strstr(entry, "\"data\"");
+        return data && data < hit ? data + strlen("\"data\"") : NULL;
+    }
+
+    snprintf(needle, sizeof(needle), "\"%s\"", key);
+    hit = strstr(json, needle);
+    return hit ? hit + strlen(needle) : NULL;
+}
+
+/* Sony pads VERSION_FILE_URI with spaces */
 static void
 json_str(const char *json, const char *key, char *out, size_t out_sz) {
-    char        needle[48];
-    const char *p;
+    const char *p = json_find(json, key);
     size_t      len;
 
     out[0] = '\0';
-    if ((size_t)snprintf(needle, sizeof(needle), "\"%s\"", key) >= sizeof(needle))
-        return;
-
-    p = strstr(json, needle);
     if (!p) return;
-    p += strlen(needle);
     while (*p == ' ' || *p == '\t' || *p == ':' || *p == '\n' || *p == '\r')
         p++;
     if (*p != '"') return;
