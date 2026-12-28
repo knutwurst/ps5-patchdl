@@ -72,7 +72,7 @@ PatchDL only updates games installed from disc or the PlayStation Store. It does
 
 Official builds are only published in this repository's [releases](https://github.com/knutwurst/ps5-patchdl/releases). GitHub Actions builds each one from the tagged source, and the release notes list the SHA-256 of the ELF. If you got PatchDL from somewhere else, compare it with `shasum -a 256 patchdl_<version>.elf` (macOS, Linux) or `certutil -hashfile patchdl_<version>.elf SHA256` (Windows).
 
-You need a PS5 that can load ELF payloads. PatchDL should run on firmware 1.00 to 14.42. I've tested it on 11.60 and 13.60, not on 14.xx yet.
+You need a PS5 that can load ELF payloads. PatchDL should run on firmware 1.00 to 14.42. I've tested it on 11.60 and 13.60, and users report it working on 14.23.
 
 ## FAQ
 

@@ -31,7 +31,8 @@
 #include "patchdl_ca.h"
 #endif
 
-/* manifest sanity caps. biggest real one I've seen: ~70 GB in 18 pieces */
+/* manifest sanity caps. biggest real one I've seen: GTA 6,
+   208 GiB in 53 pieces */
 #define PATCHDL_MAX_PIECES         4096
 #define PATCHDL_MAX_PIECE_BYTES    (8ULL  * 1024 * 1024 * 1024)
 #define PATCHDL_MAX_TOTAL_BYTES    (512ULL * 1024 * 1024 * 1024)

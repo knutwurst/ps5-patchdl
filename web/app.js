@@ -223,6 +223,12 @@ async function openVersions(titleId) {
   if (!document.contains(wrap)) return;
   const body = wrap.querySelector(".sheet-body");
   if (!data || !data.ok) {
+    // 404 on the title page: the site doesn't list this game yet, trying again won't help
+    if (data && data.stage === "page_format" && data.http === 404) {
+      body.innerHTML = `<div class="callout">${icon("alert")}<span>${t("versions.notListed", {
+        site: isPs4(game) ? "Orbis Patches" : "Prospero Patches" })}</span></div>`;
+      return;
+    }
     // stage and transfer result of the failed lookup, to tell a slow catalog from a changed one
     const why = data && data.stage
       ? `<br><em>${escapeHtml(t("versions.loadFailedDetail", {
