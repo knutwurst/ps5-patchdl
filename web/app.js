@@ -235,7 +235,7 @@ async function openVersions(titleId) {
   const group = (st) => rows.filter((r) => r.state === st);
   const ok = group("ok"), locked = group("needs_fw"), installed = group("installed"), older = group("older");
   // locked rows already show the fw in their badge
-  const meta = (r) => [r.size, !data.ps4 && r.fw && r.state !== "needs_fw" ? `FW ${r.fw}` : ""]
+  const meta = (r) => [r.size, r.fw && r.state !== "needs_fw" ? `${data.ps4 ? "PS4" : "FW"} ${r.fw}` : ""]
     .filter(Boolean).map(escapeHtml).join(" · ");
   const row = (r, extra) => `
       <li class="vrow is-${r.state}">
@@ -755,10 +755,8 @@ function renderGames() {
 function isPs4(game) { return (game.title_id || "").startsWith("CUSA"); }
 // PS4 updates name the PS4 system software, PS5 ones the console firmware
 function needsFwText(ps4, fw) {
-  // above 12.52 no PS4 firmware exists: the number is a PS5 firmware, so name it that way
-  const [maj, min] = String(fw).split(".").map((x) => parseInt(x, 16));
-  const ps5Scale = !(maj < 0x12 || (maj === 0x12 && (min || 0) <= 0x52));
-  return t(ps4 && !ps5Scale ? "card.needsPs4Sys" : "card.needsFw", { fw: escapeHtml(fw) });
+  // PS4 systems went past 12.52 (13.xx, 14.xx): a PS4 number is always a PS4 system
+  return t(ps4 ? "card.needsPs4Sys" : "card.needsFw", { fw: escapeHtml(fw) });
 }
 
 function gameCategory(game) {

@@ -34,6 +34,69 @@ parse_hex(const char *s) {
     return v;
 }
 
+/* Which PS4 packages a PS5 can run.
+ *
+ * A PS4 patch names the PS4 system software it needs (system_ver, "10.50").
+ * A PS5 runs it only if that PS4 system came out no later than the PS5's own
+ * firmware: Sony releases PS4 and PS5 system software in pairs, the same day.
+ *
+ * Each row reads: from this PS5 firmware on, PS4 systems up to this one run.
+ * A PS4 release that came without a PS5 one starts at the next PS5 release
+ * (marked "next PS5"). Checked against #39 (PS4 9.00 runs on PS5 6.50) and #40
+ * (on PS5 13.60, PS4 13.52 runs and 14.00 doesn't). Dates: archive.org
+ * firmware uploads, MP1st, PlayStation LifeStyle, PSU.
+ *
+ * Returns 0 if the package runs, otherwise a value above fw_bin. */
+#define FW(maj, min) ((0x##maj##u << 24) | (0x##min##u << 16)) /* FW(6,50) = 6.50 */
+
+uint32_t
+patchdl_ps4_req(uint32_t ps4_sver, uint32_t fw_bin) {
+    static const struct { uint32_t ps5_from, ps4_max; } caps[] = {
+        /* PS5 from    PS4 up to       why                                   */
+        { 0,          FW(8,03)  }, /* older PS5: PS4 8.03 (Dec 2020)          */
+        { FW(3,00),   FW(8,50)  }, /* same day, Apr 2021                      */
+        { FW(3,20),   FW(8,52)  }, /* same day, Jul 2021                      */
+        { FW(4,00),   FW(9,00)  }, /* same day, Sep 2021                      */
+        { FW(4,50),   FW(9,03)  }, /* same day, Dec 2021                      */
+        { FW(4,51),   FW(9,04)  }, /* PS4 Feb 2022, next PS5 Mar 2022         */
+        { FW(5,00),   FW(9,50)  }, /* same day, Mar 2022                      */
+        { FW(5,02),   FW(9,51)  }, /* same day, Apr 2022                      */
+        { FW(5,10),   FW(9,60)  }, /* same day, May 2022                      */
+        { FW(6,00),   FW(10,00) }, /* same day, Sep 2022                      */
+        { FW(6,02),   FW(10,01) }, /* PS4 Sep 2022, next PS5 Oct 2022.
+                                      Also covers 6.50 (Jan 2023): no PS4 then */
+        { FW(7,00),   FW(10,50) }, /* same day, Mar 2023                      */
+        { FW(7,60),   FW(10,70) }, /* same day, Jul 2023                      */
+        { FW(7,61),   FW(10,71) }, /* same day, Aug 2023                      */
+        { FW(8,00),   FW(11,00) }, /* same day, Sep 2023                      */
+        { FW(8,40),   FW(11,02) }, /* same day, Dec 2023                      */
+        { FW(9,00),   FW(11,50) }, /* same day, Mar 2024                      */
+        { FW(9,60),   FW(11,52) }, /* PS4 Jul 17 2024, next PS5 Jul 23 2024   */
+        { FW(10,00),  FW(12,00) }, /* same day, Sep 2024                      */
+        { FW(11,00),  FW(12,50) }, /* same day, Mar 2025 (and 12.02, Jan 2025,
+                                      had no PS5 release with it)             */
+        { FW(11,60),  FW(12,52) }, /* PS4 Jul 9 2025, next PS5 Jul 15 2025    */
+        { FW(12,00),  FW(13,00) }, /* same day, Sep 2025                      */
+        { FW(12,02),  FW(13,02) }, /* same day, Oct 2025                      */
+        { FW(12,60),  FW(13,04) }, /* same day, Jan 2026                      */
+        { FW(13,00),  FW(13,50) }, /* same day, Mar 2026                      */
+        { FW(13,42),  FW(13,52) }, /* PS4 Jun 16 2026, next PS5 Jul 1 2026    */
+        { FW(14,00),  FW(14,00) }, /* same day, Sep 2026                      */
+        { FW(14,23),  FW(14,02) }, /* PS4 Nov 4 2026, next PS5 Nov 17 2026    */
+        { FW(14,40),  FW(14,04) }, /* same day, Dec 3 2026                    */
+        { FW(14,42),  FW(14,05) }, /* same day, Dec 15 2026                   */
+    };
+    const size_t last = sizeof caps / sizeof caps[0] - 1;
+    uint32_t ps4 = ps4_sver & 0xFFFF0000u, fw = fw_bin & 0xFFFF0000u;
+    size_t   i = last;
+
+    if (!fw) return 0; /* firmware unknown: no limit */
+
+    if (fw > caps[last].ps5_from) return ps4 > fw ? ps4_sver : 0;
+    while (i > 0 && fw < caps[i].ps5_from) i--;
+    return ps4 > caps[i].ps4_max ? 0xFFFFFFFFu : 0;
+}
+
 /* tag_end points past the '>' */
 static int
 attr_val(const char *tag_start, const char *tag_end, const char *attr,
@@ -152,13 +215,11 @@ parse_packages(const char *xml, uint32_t fw_bin, const char *want_cid,
 
         if (ver[0] && (sver[0] || is_ps4) &&
             !foreign_content(murl, durl, want_cid)) {
-            /* A PS4 system_ver up to PATCHDL_PS4_FW_MAX is a PS4 firmware and never
-               blocks. Above it, no PS4 firmware ever reached that number,
-               so it is a PS5 number: compared with the PS5 firmware, like a
-               PS5 game's. No Man's Sky 07.16 (14.02) and Fallout 4 1.46
-               (14.00) fail to start on 13.60 (#40). */
+            /* A PS4 system_ver is a PS4 firmware: patchdl_ps4_req says which
+               PS5 firmware runs it. No Man's Sky 07.16 (14.02) and Fallout 4
+               1.46 (14.00) fail to start on 13.60 (#40). */
             uint32_t pkg_sver = parse_hex(sver);
-            if (is_ps4 && pkg_sver <= PATCHDL_PS4_FW_MAX) pkg_sver = 0;
+            if (is_ps4) pkg_sver = patchdl_ps4_req(pkg_sver, fw_bin);
 
             if (!out->latest_version[0] || ver_gt(ver, out->latest_version)) {
                 strncpy(out->latest_version, ver, sizeof(out->latest_version) - 1);
@@ -168,8 +229,9 @@ parse_packages(const char *xml, uint32_t fw_bin, const char *want_cid,
                     if (sver[0])
                         fw_bin_to_str(parse_hex(sver), out->latest_required_ps4,
                                       sizeof(out->latest_required_ps4));
+                    /* the PS4 number when capped: the UI names it a PS4 system */
                     if (pkg_sver)
-                        fw_bin_to_str(pkg_sver, out->latest_required_fw,
+                        fw_bin_to_str(parse_hex(sver), out->latest_required_fw,
                                       sizeof(out->latest_required_fw));
                 } else
                     fw_bin_to_str(pkg_sver, out->latest_required_fw,
