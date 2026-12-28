@@ -34,7 +34,7 @@
 /* manifest sanity caps. biggest real one I've seen: ~70 GB in 18 pieces */
 #define PATCHDL_MAX_PIECES         4096
 #define PATCHDL_MAX_PIECE_BYTES    (8ULL  * 1024 * 1024 * 1024)
-#define PATCHDL_MAX_TOTAL_BYTES    (200ULL * 1024 * 1024 * 1024)
+#define PATCHDL_MAX_TOTAL_BYTES    (512ULL * 1024 * 1024 * 1024)
 
 /* RAM caps for whole-body fetches. version.xml is a few KB, real
    manifests 1-2 MB */
