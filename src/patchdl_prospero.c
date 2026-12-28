@@ -11,6 +11,7 @@
 #include "patchdl_prospero.h"
 #include "patchdl_net.h"
 #include "patchdl_verxml.h"
+#include "patchdl_fw.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -108,9 +109,11 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
     const char   *base = patchdl_patchsite_base(title_id);
     const char   *cur, *next;
     int           n = 0;
+    patchdl_fw_t  fw_now;
 
     *count = 0;
     if (!title_id || !out || max <= 0) return -1;
+    patchdl_fw_get(&fw_now);
 
     /* title page first, it carries the API key */
     memset(&buf, 0, sizeof(buf));
@@ -169,8 +172,8 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
                 snprintf(v->required_fw, sizeof v->required_fw, "?");
             }
         } else {
-            /* "13.52" is 0x13520000. Up to the last PS4 firmware it is a
-               PS4 number and doesn't limit the PS5, above it it does (#40) */
+            /* "13.52" is 0x13520000, a PS4 system: patchdl_ps4_req says
+               which PS5 firmware runs it (#39, #40) */
             unsigned a = 0, b = 0;
             snprintf(v->required_fw, sizeof v->required_fw, "%s", fw);
             if (!fw[0]) {
@@ -180,7 +183,7 @@ patchdl_patchsite_versions(const char *title_id, patchdl_patch_version_t *out,
                 snprintf(v->required_fw, sizeof v->required_fw, "?");
             } else {
                 v->fw_bin = (a << 24) | (b << 16);
-                if (v->fw_bin <= PATCHDL_PS4_FW_MAX) v->fw_bin = 0;
+                v->fw_bin = patchdl_ps4_req(v->fw_bin, fw_now.bin);
             }
         }
         n++;
