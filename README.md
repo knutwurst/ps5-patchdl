@@ -25,7 +25,7 @@
 <p align="center">
   If you like what I do, you can buy me a coffee*: <br>
   <a href="https://ko-fi.com/knutwurst"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-on%20Ko--fi-00BFA5?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi" width="380"></a><br>
-  <sub>*It doesn't have to be a generous donation. A few cents are enough to show me who is interested in further development. So the motivation stays and I just know that I am not programming for the bin ;)</sub>
+  <sub>*Any amount helps, even a small one. Your support shows me that people use this project and motivates me to keep developing it.</sub>
 </p>
 
 ---
@@ -133,7 +133,7 @@ If you like what I do, you can buy me a coffee*:
 </p>
 
 
-<sub>*It doesn't have to be a generous donation. A few cents are enough to show me who is interested in further development. So the motivation stays and I just know that I am not programming for the bin ;)</sub>
+<sub>*Any amount helps, even a small one. Your support shows me that people use this project and motivates me to keep developing it.</sub>
 
 ## License
 
