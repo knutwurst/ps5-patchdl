@@ -10,7 +10,7 @@
 
 #pragma once
 
-#define PATCHDL_VERSION "0.3.20"
+#define PATCHDL_VERSION "0.3.21"
 
 /* set by the Makefile from GitHub Actions, empty for a local build */
 #ifndef PATCHDL_BUILD_REPO
