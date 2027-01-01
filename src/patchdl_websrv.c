@@ -3110,6 +3110,15 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
         int  curl_rc = 0;
         long http = 0;
         patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
+    if (rc == -1 || rc == -3) {
+        /* the site stalls now and then, so a timeout gets one more try (#38) */
+        char step[32] = "";
+        int  curl_rc = 0;
+        long http = 0;
+        patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
+        if (!strcmp(step, "timeout"))
+            rc = patchdl_patchsite_versions(tid9, list, PATCHSITE_MAX_VERSIONS, &n);
+    }
         free(list);
         /* the stage and transfer result tell a slow catalog from a changed page */
         jbuf_appendf(&j, "{\"ok\":false,\"reason\":\"versions_unavailable\","
