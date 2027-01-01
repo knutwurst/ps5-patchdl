@@ -339,12 +339,13 @@ async function openDiag(titleId) {
       </header>
       <div class="diag-body"><p class="guide-why">${t("diag.checking")}</p></div>`, "diagTitle");
 
-  const [check, status, downloads, pkg, inst] = await Promise.all([
+  const [check, status, downloads, pkg, inst, meta] = await Promise.all([
     fetchJson(`/api/netcheck?title=${encodeURIComponent(titleId)}`),
     fetchJson(API.status),
     fetchJson(API.downloads),
     fetchJson("/api/pkgdiag"),
     fetchJson(API.installStatus),
+    fetchJson(`/api/pkgmeta/${encodeURIComponent(titleId)}`),
   ]);
   if (!document.contains(wrap)) return;
   const job = (downloads || []).find((d) => d.title_id === titleId) || null;
@@ -373,6 +374,7 @@ async function openDiag(titleId) {
     `Download: ${job ? JSON.stringify(job) : "none"}`,
     `Network check: ${check ? JSON.stringify(check) : "unavailable"}`,
     `Install: ${inst ? JSON.stringify(inst.streams || inst) : "unavailable"}`,
+    `Package: ${meta ? JSON.stringify(meta) : "none"}`,
     `Console requests: ${pkg && pkg.log ? pkg.log.slice(-8).join(" | ") : "none"}`,
     ...(state.logs.length ? ["Log:", ...state.logs.slice(-15).map((e) => logLine(e, tEn))] : []),
   ].join("\n");
@@ -1195,7 +1197,8 @@ function stopInstallPolling() {
 function installEndText(st) {
   if (st.phase === "stalled") {
     return t(st.not_removed ? "install.msg.notRemoved"
-      : st.can_replace ? "install.msg.refused" : "install.msg.stalled");
+      : st.can_replace ? "install.msg.refused"
+      : st.refused ? "install.msg.refusedRetry" : "install.msg.stalled");
   }
   if (!st.verified) return t("install.msg.unconfirmed");
   return t(st.deleted ? "install.msg.verifiedDeleted"

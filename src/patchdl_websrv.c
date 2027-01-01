@@ -151,15 +151,19 @@ stream_find(const char *title_id) {
     return NULL;
 }
 
-/* PS5: the console read the header and the .crc and nothing more. it turned
-   the package down before copying anything, and says nothing (#20) */
+/* PS5: the console read the header, maybe the .crc, and nothing more. it
+   turned the package down before copying anything, and says nothing (#20).
+   without the .crc only the first few blocks count, and only after the full
+   stall time, an install may just be slow to start */
 #define REFUSED_MAX_READ   (16LL << 20)
+#define REFUSED_MAX_NO_CRC (1LL << 20)
 #define REFUSED_QUIET_SECS 120
 
 static int
 stream_header_only(const install_stream_t *st) {
-    return strncmp(st->title_id, "CUSA", 4) && st->crc &&
-           st->total > REFUSED_MAX_READ && st->read < REFUSED_MAX_READ;
+    return strncmp(st->title_id, "CUSA", 4) && st->total > REFUSED_MAX_READ &&
+           (st->crc ? st->read < REFUSED_MAX_READ
+                    : st->read > 0 && st->read < REFUSED_MAX_NO_CRC);
 }
 
 /* all bytes out, or .crc fetched plus a quiet minute. the .crc alone proves
@@ -196,7 +200,8 @@ stream_phase(const install_stream_t *st, time_t now) {
     int read_all = stream_read_all(st);
     if (st->failed) return "stalled";
     if (st->claiming) return "waiting";   /* a replace may wait on the uninstall */
-    if (stream_header_only(st) && now - st->last >= REFUSED_QUIET_SECS) return "stalled";
+    if (st->crc && stream_header_only(st) && now - st->last >= REFUSED_QUIET_SECS)
+        return "stalled";
     if (!read_all && now - st->last >= INSTALL_STALL_SECS) return "stalled";
     if (!read_all) return st->read ? "reading" : "waiting";
     /* verified counts as done for the card, the pkg may wait a bit longer */
@@ -3105,11 +3110,6 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
     if (!(list = calloc(PATCHSITE_MAX_VERSIONS, sizeof *list)))
         return queue_text(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "oom");
     int rc = patchdl_patchsite_versions(tid9, list, PATCHSITE_MAX_VERSIONS, &n);
-    if (rc) {
-        char step[32] = "";
-        int  curl_rc = 0;
-        long http = 0;
-        patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
     if (rc == -1 || rc == -3) {
         /* the site stalls now and then, so a timeout gets one more try (#38) */
         char step[32] = "";
@@ -3119,6 +3119,11 @@ queue_versions(struct MHD_Connection *conn, const char *tid) {
         if (!strcmp(step, "timeout"))
             rc = patchdl_patchsite_versions(tid9, list, PATCHSITE_MAX_VERSIONS, &n);
     }
+    if (rc) {
+        char step[32] = "";
+        int  curl_rc = 0;
+        long http = 0;
+        patchdl_http_last_error(step, sizeof step, &curl_rc, &http);
         free(list);
         /* the stage and transfer result tell a slow catalog from a changed page */
         jbuf_appendf(&j, "{\"ok\":false,\"reason\":\"versions_unavailable\","
@@ -4245,6 +4250,17 @@ build_diag_json(const char *tid) {
                      ver[0] && version_installed(tid, ver) ? "true" : "false");
         jbuf_append(&j, ",\"installed_base\":");
         jbuf_append_str(&j, installed_origin(tid, &o, why, sizeof why) ? why : o.content);
+        jbuf_append(&j, ",\"installed_master\":");
+        jbuf_append_str(&j, o.master);
+        /* the package's side of the same check, the console wants them equal */
+        if (file[0]) {
+            title_dir(tid, dir, sizeof dir);
+            snprintf(path, sizeof path, "%s/%s", dir, file);
+            jbuf_append(&j, ",\"package_base\":");
+            jbuf_append_str(&j, package_origin(path, &o, why, sizeof why) ? why : o.content);
+            jbuf_append(&j, ",\"package_master\":");
+            jbuf_append_str(&j, o.master);
+        }
         jbuf_append(&j, "}");
     }
     free(aj);
