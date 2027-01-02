@@ -177,6 +177,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+          # v0.3.23-test1 and the like must not become "latest"
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/${{ needs.build.outputs.archive_name }}
             payload/*
