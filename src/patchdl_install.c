@@ -218,6 +218,9 @@ static pthread_mutex_t g_status_mtx = PTHREAD_MUTEX_INITIALIZER;
 static char            g_hist[HIST_LINES][HIST_LINE];   /* g_mtx */
 static unsigned        g_hist_next;                     /* g_mtx */
 static atomic_int      g_watch_gen;
+static time_t          g_watch_start, g_watch_last;     /* g_mtx */
+static unsigned        g_watch_polls;                   /* g_mtx */
+static _Atomic time_t  g_call_since; /* a status call is running since, 0 = none */
 
 /* printable and safe inside a JSON string */
 static void
@@ -230,7 +233,18 @@ clean_text(char *dst, size_t dsz, const char *src, size_t ssz) {
     dst[n] = '\0';
 }
 
-/* one status call as JSON fields. busy when another one is still running */
+/* the report asks from several requests at once, so wait for the other call a
+   bit. a Sony call that hangs must not take the web server with it */
+static int
+status_lock(void) {
+    for (int i = 0; i < 20; i++) {
+        if (pthread_mutex_trylock(&g_status_mtx) == 0) return 0;
+        usleep(100 * 1000);
+    }
+    return -1;
+}
+
+/* one status call as JSON fields. busy when another one doesn't come back */
 static int
 query_status(int patch, const char *cid, char *out, size_t out_sz) {
     ai_get_status_fn     fn = patch ? ai_get_patch_status : ai_get_status;
@@ -242,7 +256,7 @@ query_status(int patch, const char *cid, char *out, size_t out_sz) {
         snprintf(out, out_sz, "\"state\":\"unavailable\"");
         return -1;
     }
-    if (pthread_mutex_trylock(&g_status_mtx) != 0) {
+    if (status_lock() != 0) {
         snprintf(out, out_sz, "\"state\":\"busy\"");
         return -1;
     }
@@ -251,7 +265,9 @@ query_status(int patch, const char *cid, char *out, size_t out_sz) {
         snprintf(out, out_sz, "\"state\":\"oom\"");
         return -1;
     }
+    atomic_store(&g_call_since, time(NULL));
     rc = fn(cid, st);
+    atomic_store(&g_call_since, 0);
     pthread_mutex_unlock(&g_status_mtx);
     clean_text(status, sizeof status, st->status, sizeof st->status);
     clean_text(src, sizeof src, st->src_type, sizeof st->src_type);
@@ -283,12 +299,19 @@ watch_thread(void *arg) {
         if (t > WATCH_SECS || atomic_load(&g_watch_gen) != gen) break;
         for (int patch = 0; patch < 2; patch++) {
             query_status(patch, cid, now, sizeof now);
-            if (!strcmp(now, "\"state\":\"busy\"") || !strcmp(now, last[patch]))
-                continue;
-            snprintf(last[patch], sizeof last[patch], "%s", now);
+            if (!strcmp(now, "\"state\":\"busy\"")) continue;
             pthread_mutex_lock(&g_mtx);
-            snprintf(g_hist[g_hist_next++ % HIST_LINES], HIST_LINE,
-                     "{\"t\":%ld,\"call\":\"%s\",%s}", t, patch ? "patch" : "app", now);
+            /* a newer install may have cleared the list during the call */
+            if (atomic_load(&g_watch_gen) == gen) {
+                g_watch_polls++;
+                g_watch_last = time(NULL);
+                if (strcmp(now, last[patch])) {
+                    snprintf(last[patch], sizeof last[patch], "%s", now);
+                    snprintf(g_hist[g_hist_next++ % HIST_LINES], HIST_LINE,
+                             "{\"t\":%ld,\"call\":\"%s\",%s}", t,
+                             patch ? "patch" : "app", now);
+                }
+            }
             pthread_mutex_unlock(&g_mtx);
         }
         /* a refusal comes within seconds, a running copy only needs a look
@@ -309,15 +332,19 @@ watch_install(const char *cid) {
     pthread_mutex_lock(&g_mtx);
     memset(g_hist, 0, sizeof g_hist);
     g_hist_next = 0;
-    pthread_mutex_unlock(&g_mtx);
+    g_watch_polls = 0;
+    g_watch_last  = 0;
+    g_watch_start = time(NULL);
     atomic_fetch_add(&g_watch_gen, 1);
+    pthread_mutex_unlock(&g_mtx);
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&tid, &attr, watch_thread, arg) != 0) free(arg);
     pthread_attr_destroy(&attr);
 }
 
-/* the changes seen during the last install, oldest first, as a JSON list */
+/* the changes seen during the last install, oldest first, as a JSON list. the
+   last entry tells an unchanged status from a call that never came back */
 void
 patchdl_install_history_json(char *out, size_t out_sz) {
     size_t n = 0;
@@ -329,6 +356,18 @@ patchdl_install_history_json(char *out, size_t out_sz) {
         const char *l = g_hist[(g_hist_next + i) % HIST_LINES];
         if (!l[0] || n + strlen(l) + 3 > out_sz) continue;
         n += (size_t)snprintf(out + n, out_sz - n, "%s%s", k++ ? "," : "", l);
+    }
+    if (g_watch_start) {
+        char   l[160];
+        time_t now = time(NULL), since = atomic_load(&g_call_since);
+        snprintf(l, sizeof l,
+                 "{\"t\":%ld,\"call\":\"watch\",\"answers\":%u,"
+                 "\"last_answer\":%ld,\"waiting\":%ld}",
+                 (long)(now - g_watch_start), g_watch_polls,
+                 g_watch_last ? (long)(g_watch_last - g_watch_start) : -1L,
+                 since ? (long)(now - since) : 0L);
+        if (n + strlen(l) + 3 <= out_sz)
+            n += (size_t)snprintf(out + n, out_sz - n, "%s%s", k++ ? "," : "", l);
     }
     pthread_mutex_unlock(&g_mtx);
     snprintf(out + n, out_sz - n, "]");
