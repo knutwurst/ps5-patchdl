@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -75,7 +76,9 @@ typedef struct {
     uint64_t           initial_chunk_size;
     uint64_t           total_size;
     uint32_t           promote_progress;
+    char               _unk[100];
     ai_install_error_t error_info;
+    char               patch_version[12];
     int32_t            local_copy_percent;
     bool               is_copy_only;
     char               _pad[2048]; /* Sony's real struct may be bigger */
@@ -91,6 +94,9 @@ STATIC_ASSERT(sizeof(ai_pkg_info_t) == 0x38, pkg_info_size);
 STATIC_ASSERT(sizeof(ai_meta_info_t) == 0x70, meta_info_size);
 STATIC_ASSERT(sizeof(ai_playgo_info_t) == 0x2700, playgo_info_size);
 STATIC_ASSERT(offsetof(ai_meta_info_t, uri) == 0, meta_uri_offset);
+STATIC_ASSERT(offsetof(ai_install_status_t, downloaded_size) == 0x20, status_dl_offset);
+STATIC_ASSERT(offsetof(ai_install_status_t, error_info) == 0xa0, status_err_offset);
+STATIC_ASSERT(offsetof(ai_install_status_t, local_copy_percent) == 0x2c0, status_copy_offset);
 STATIC_ASSERT(offsetof(ai_meta_info_t, icon_url) == (5 * sizeof(void *)),
               meta_icon_offset);
 
@@ -107,7 +113,7 @@ typedef int (*ai_install_by_pkg_fn)(ai_meta_info_t *meta, ai_pkg_info_t *info,
                                     ai_playgo_info_t *playgo);
 typedef int (*ai_title_from_pkg_fn)(const char *path, char *title_id, int *is_app);
 typedef int (*ai_content_from_pkg_fn)(const char *path, char *content_id, int *is_app);
-typedef int (*ai_get_status_fn)(char *content_id_out, ai_install_status_t *status);
+typedef int (*ai_get_status_fn)(const char *content_id, ai_install_status_t *status);
 /* the two out-params take NULL (ps5upload calls it this way) */
 typedef int (*ai_uninstall_fn)(const char *title_id, int *out1, int *out2);
 typedef int (*ai_uninstall_pat_fn)(const char *title_id);
@@ -118,6 +124,7 @@ static ai_install_by_pkg_fn   ai_install_by_package;
 static ai_title_from_pkg_fn   ai_title_from_pkg;
 static ai_content_from_pkg_fn ai_content_from_pkg;
 static ai_get_status_fn       ai_get_status;
+static ai_get_status_fn       ai_get_patch_status;
 static ai_uninstall_fn        ai_uninstall;
 static ai_uninstall_pat_fn    ai_uninstall_patch;
 
@@ -200,6 +207,133 @@ title_id_eq9(const char *a, const char *b) {
     return strncmp(a, b, 9) == 0;
 }
 
+/* what the installer says about a content id. a PS5 update runs as a patch
+   task with its own call, the plain one only knows the base game. both are
+   asked, every change is kept: the error may be gone by the time somebody
+   opens the report */
+#define HIST_LINES 32
+#define HIST_LINE  480
+#define WATCH_SECS 600
+static pthread_mutex_t g_status_mtx = PTHREAD_MUTEX_INITIALIZER;
+static char            g_hist[HIST_LINES][HIST_LINE];   /* g_mtx */
+static unsigned        g_hist_next;                     /* g_mtx */
+static atomic_int      g_watch_gen;
+
+/* printable and safe inside a JSON string */
+static void
+clean_text(char *dst, size_t dsz, const char *src, size_t ssz) {
+    size_t n = 0;
+    for (size_t i = 0; i < ssz && src[i] && n + 1 < dsz; i++) {
+        unsigned char c = (unsigned char)src[i];
+        dst[n++] = c < 0x20 || c > 0x7e || c == '"' || c == '\\' ? ' ' : (char)c;
+    }
+    dst[n] = '\0';
+}
+
+/* one status call as JSON fields. busy when another one is still running */
+static int
+query_status(int patch, const char *cid, char *out, size_t out_sz) {
+    ai_get_status_fn     fn = patch ? ai_get_patch_status : ai_get_status;
+    ai_install_status_t *st;
+    char                 status[17], src[9], type[10], desc[120];
+    int                  rc;
+
+    if (!fn || !cid[0]) {
+        snprintf(out, out_sz, "\"state\":\"unavailable\"");
+        return -1;
+    }
+    if (pthread_mutex_trylock(&g_status_mtx) != 0) {
+        snprintf(out, out_sz, "\"state\":\"busy\"");
+        return -1;
+    }
+    if (!(st = calloc(1, sizeof *st))) {
+        pthread_mutex_unlock(&g_status_mtx);
+        snprintf(out, out_sz, "\"state\":\"oom\"");
+        return -1;
+    }
+    rc = fn(cid, st);
+    pthread_mutex_unlock(&g_status_mtx);
+    clean_text(status, sizeof status, st->status, sizeof st->status);
+    clean_text(src, sizeof src, st->src_type, sizeof st->src_type);
+    clean_text(type, sizeof type, st->error_info.type, sizeof st->error_info.type);
+    clean_text(desc, sizeof desc, st->error_info.description,
+               sizeof st->error_info.description);
+    snprintf(out, out_sz,
+             "\"rc\":\"0x%08x\",\"status\":\"%s\",\"src\":\"%s\","
+             "\"downloaded\":%llu,\"total\":%llu,\"promote\":%u,"
+             "\"error\":\"0x%08x\",\"error_type\":\"%s\",\"error_text\":\"%s\"",
+             (unsigned)rc, status, src,
+             (unsigned long long)st->downloaded_size,
+             (unsigned long long)st->total_size, (unsigned)st->promote_progress,
+             (unsigned)st->error_info.error_code, type, desc);
+    free(st);
+    return rc;
+}
+
+/* follows one install for ten minutes, a newer one takes over */
+static void *
+watch_thread(void *arg) {
+    char     *cid = arg;
+    char      last[2][HIST_LINE - 60] = {{0}}, now[HIST_LINE - 60];
+    time_t    start = time(NULL);
+    const int gen = atomic_load(&g_watch_gen);
+
+    for (;;) {
+        long t = (long)(time(NULL) - start);
+        if (t > WATCH_SECS || atomic_load(&g_watch_gen) != gen) break;
+        for (int patch = 0; patch < 2; patch++) {
+            query_status(patch, cid, now, sizeof now);
+            if (!strcmp(now, "\"state\":\"busy\"") || !strcmp(now, last[patch]))
+                continue;
+            snprintf(last[patch], sizeof last[patch], "%s", now);
+            pthread_mutex_lock(&g_mtx);
+            snprintf(g_hist[g_hist_next++ % HIST_LINES], HIST_LINE,
+                     "{\"t\":%ld,\"call\":\"%s\",%s}", t, patch ? "patch" : "app", now);
+            pthread_mutex_unlock(&g_mtx);
+        }
+        /* a refusal comes within seconds, a running copy only needs a look
+           now and then, or its progress pushes the start out of the list */
+        if (t < 20) usleep(500 * 1000);
+        else        sleep(30);
+    }
+    free(cid);
+    return NULL;
+}
+
+static void
+watch_install(const char *cid) {
+    pthread_attr_t attr;
+    pthread_t      tid;
+    char          *arg = cid[0] ? strdup(cid) : NULL;
+    if (!arg) return;
+    pthread_mutex_lock(&g_mtx);
+    memset(g_hist, 0, sizeof g_hist);
+    g_hist_next = 0;
+    pthread_mutex_unlock(&g_mtx);
+    atomic_fetch_add(&g_watch_gen, 1);
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&tid, &attr, watch_thread, arg) != 0) free(arg);
+    pthread_attr_destroy(&attr);
+}
+
+/* the changes seen during the last install, oldest first, as a JSON list */
+void
+patchdl_install_history_json(char *out, size_t out_sz) {
+    size_t n = 0;
+    int    k = 0;
+    if (!out || out_sz < 3) return;
+    n = (size_t)snprintf(out, out_sz, "[");
+    pthread_mutex_lock(&g_mtx);
+    for (unsigned i = 0; i < HIST_LINES; i++) {
+        const char *l = g_hist[(g_hist_next + i) % HIST_LINES];
+        if (!l[0] || n + strlen(l) + 3 > out_sz) continue;
+        n += (size_t)snprintf(out + n, out_sz - n, "%s%s", k++ ? "," : "", l);
+    }
+    pthread_mutex_unlock(&g_mtx);
+    snprintf(out + n, out_sz - n, "]");
+}
+
 static void
 remember_install(const char *target_title_id, const char *method,
                  const ai_pkg_info_t *pkg, const char *fallback_content_id,
@@ -218,6 +352,7 @@ remember_install(const char *target_title_id, const char *method,
     snprintf(g_last_method, sizeof(g_last_method), "%s", method ? method : "");
     g_last_start_rc = rc;
     pthread_mutex_unlock(&g_mtx);
+    if (rc == 0) watch_install(cid);
 }
 
 /* dlsym only, nothing gets called. backend thread, module already loaded */
@@ -233,6 +368,7 @@ fill_probe(void) {
         "sceAppInstUtilGetTitleIdFromPkg",
         "sceAppInstUtilGetContentIdFromPkg",
         "sceAppInstUtilGetInstallStatus",
+        "sceAppInstUtilGetPatchInstallStatus",
         "sceAppInstUtilAppExist",
         "sceAppInstUtilAppGetInstallStatus",
         "sceAppInstUtilAppInstallStatus",
@@ -316,6 +452,8 @@ backend_init_thread(void *arg) {
                                                           "sceAppInstUtilGetContentIdFromPkg");
     ai_get_status         = (ai_get_status_fn)dynsym("libSceAppInstUtil.sprx",
                                                      "sceAppInstUtilGetInstallStatus");
+    ai_get_patch_status   = (ai_get_status_fn)dynsym("libSceAppInstUtil.sprx",
+                                                     "sceAppInstUtilGetPatchInstallStatus");
     ai_uninstall          = (ai_uninstall_fn)dynsym("libSceAppInstUtil.sprx",
                                                     "sceAppInstUtilAppUnInstall");
     ai_uninstall_patch    = (ai_uninstall_pat_fn)dynsym("libSceAppInstUtil.sprx",
@@ -480,12 +618,8 @@ patchdl_install_status_json(char *out, size_t out_sz) {
     char tid[32];
     char method[32];
     int  start_rc;
-    /* heap: 2 KB pad, polled a lot, keep it off the MHD worker stacks */
-    ai_install_status_t *st = NULL;
-    char status[17], src_type[9];
+    char app[HIST_LINE], patch[HIST_LINE];
     int  rc;
-    int  progress = 0;
-    int  terminal = 0;
 
     if (!out || !out_sz)
         return -1;
@@ -520,42 +654,16 @@ patchdl_install_status_json(char *out, size_t out_sz) {
         return -1;
     }
 
-    st = calloc(1, sizeof(*st));
-    if (!st) {
-        snprintf(out, out_sz, "{\"error\":\"oom\"}");
-        return -1;
-    }
-
-    /* first arg is an out buffer (running install's content_id). passing cid
-       would clobber it */
-    {
-        char ai_cid_out[AI_CONTENTID_OUT_SIZE] = {0};
-        rc = ai_get_status(ai_cid_out, st);
-        (void)ai_cid_out;
-    }
-    copy_bounded(status, sizeof(status), st->status, sizeof(st->status));
-    copy_bounded(src_type, sizeof(src_type), st->src_type, sizeof(st->src_type));
-    if (st->total_size > 0)
-        progress = (int)((st->downloaded_size * 100) / st->total_size);
-    if (progress < 0) progress = 0;
-    if (progress > 100) progress = 100;
-    terminal = (!strcmp(status, "playable") ||
-                !strcmp(status, "error") ||
-                !strcmp(status, "none"));
-
+    /* never "terminal": the plain call says "playable" for the base game
+       while its update is still going. the streams decide that */
+    query_status(0, cid, app, sizeof app);
+    rc = query_status(1, cid, patch, sizeof patch);
     snprintf(out, out_sz,
-             "{\"active\":true,\"terminal\":%s,\"content_id\":\"%s\","
+             "{\"active\":true,\"terminal\":false,\"content_id\":\"%s\","
              "\"target_title_id\":\"%s\",\"method\":\"%s\",\"start_rc\":%d,"
-             "\"rc\":%d,\"status\":\"%s\",\"src_type\":\"%s\","
-             "\"progress\":%d,\"downloaded_size\":%llu,\"total_size\":%llu,"
-             "\"promote_progress\":%u,\"error_code\":%d}",
-             terminal ? "true" : "false", cid, tid, method, start_rc, rc,
-             status, src_type, progress,
-             (unsigned long long)st->downloaded_size,
-             (unsigned long long)st->total_size,
-             (unsigned)st->promote_progress,
-             (int)st->error_info.error_code);
-    free(st);
+             "\"status\":\"\",\"progress\":0,\"downloaded_size\":0,\"total_size\":0,"
+             "\"app\":{%s},\"patch\":{%s}}",
+             cid, tid, method, start_rc, app, patch);
     return rc;
 }
 

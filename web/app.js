@@ -339,13 +339,14 @@ async function openDiag(titleId) {
       </header>
       <div class="diag-body"><p class="guide-why">${t("diag.checking")}</p></div>`, "diagTitle");
 
-  const [check, status, downloads, pkg, inst, meta] = await Promise.all([
+  const [check, status, downloads, pkg, inst, meta, instLog] = await Promise.all([
     fetchJson(`/api/netcheck?title=${encodeURIComponent(titleId)}`),
     fetchJson(API.status),
     fetchJson(API.downloads),
     fetchJson("/api/pkgdiag"),
     fetchJson(API.installStatus),
     fetchJson(`/api/pkgmeta/${encodeURIComponent(titleId)}`),
+    fetchJson("/api/installlog"),
   ]);
   if (!document.contains(wrap)) return;
   const job = (downloads || []).find((d) => d.title_id === titleId) || null;
@@ -374,6 +375,7 @@ async function openDiag(titleId) {
     `Download: ${job ? JSON.stringify(job) : "none"}`,
     `Network check: ${check ? JSON.stringify(check) : "unavailable"}`,
     `Install: ${inst ? JSON.stringify(inst.streams || inst) : "unavailable"}`,
+    `Installer: ${instLog ? JSON.stringify(instLog) : "unavailable"}`,
     `Package: ${meta ? JSON.stringify(meta) : "none"}`,
     `Console requests: ${pkg && pkg.log ? pkg.log.slice(-8).join(" | ") : "none"}`,
     ...(state.logs.length ? ["Log:", ...state.logs.slice(-15).map((e) => logLine(e, tEn))] : []),
@@ -999,6 +1001,9 @@ function versionTrackHtml(game) {
   return `<div class="vtrack">${offered ? parts[0] + arrow + parts.slice(1).join("") : parts.join("")}</div>`;
 }
 
+// title id -> why its last install stopped, until the next one starts
+const stoppedInstalls = new Map();
+
 function cardNotesHtml(game) {
   const notes = [];
   const job = state.downloads.find((d) => d.title_id === game.title_id);
@@ -1006,6 +1011,10 @@ function cardNotesHtml(game) {
     notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(noSpaceText(job.need_bytes, job.free_bytes, job.space_install, job.space_game_drive))}</span></div>`);
   else if (job && job.state === "error")
     notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(t("card.downloadFailed"))}${job.fail_step ? " " + escapeHtml(failStepText(job)) : ""}</span>
+      <button type="button" class="link-button" data-diag="${escapeHtml(game.title_id)}">${t("card.details")}</button></div>`);
+  // an install the console stopped: the report has the installer's answer
+  if (!game.installing && stoppedInstalls.has(game.title_id.slice(0, 9)))
+    notes.push(`<div class="callout is-warn">${icon("alert")}<span>${escapeHtml(stoppedInstalls.get(game.title_id.slice(0, 9)))}</span>
       <button type="button" class="link-button" data-diag="${escapeHtml(game.title_id)}">${t("card.details")}</button></div>`);
   if (!game.manual_version && !hasOlderPatch(game) && game.status === "incompatible_fw" && !game.prospero_done)
     notes.push(`<div class="callout is-quiet"><span class="spinner" aria-hidden="true"></span><span>${t("card.lookingForPatch")}</span></div>`);
@@ -1245,6 +1254,10 @@ async function refreshInstallStatus() {
       // a replaced game: its card follows the install until the end
       if (freshInstalling.has(st.title_id)) game.installing = true;
       const over = st.phase === "done" || st.phase === "stalled";
+      const why = st.phase === "stalled" ? installEndText(st) : undefined;
+      if (stoppedInstalls.get(st.title_id) !== why) changed = true;
+      if (why) stoppedInstalls.set(st.title_id, why);
+      else stoppedInstalls.delete(st.title_id);
       if (over && !game.installing) return;   // finished before this page watched it
       const total = Number(st.total) || 0;
       const read = Math.min(Number(st.read) || 0, total || Infinity);

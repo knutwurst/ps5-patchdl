@@ -37,6 +37,9 @@ int patchdl_install_pkg_meta(const char *local_path, char *content_id, size_t ci
 /* status of the last install PatchDL started, as JSON */
 int patchdl_install_status_json(char *out, size_t out_sz);
 
+/* what the installer said during the last install, as a JSON list */
+void patchdl_install_history_json(char *out, size_t out_sz);
+
 void patchdl_install_debug_state(char *out, size_t out_sz);
 
 /* install straight from an http:// or file:// URI. target_content_id goes

@@ -4158,7 +4158,7 @@ build_diag_json(const char *tid) {
     jbuf_t            j = {0};
     int               root = patchdl_scan_root_fd(), seen = 0, nhits = 0;
     char              path[PATH_MAX], ver[16] = "", file[160] = "", dir[288], why[96];
-    char              *aj, inst[1024];
+    char              *aj, inst[2048];
     long long         total = 0;
     pkg_origin_t      o;
 
@@ -4234,6 +4234,14 @@ build_diag_json(const char *tid) {
     patchdl_install_status_json(inst, sizeof inst);
     jbuf_append(&j, ",\"installer\":");
     jbuf_append(&j, inst[0] == '{' ? inst : "null");
+    if ((aj = malloc(16 * 1024))) {
+        patchdl_install_history_json(aj, 16 * 1024);
+        jbuf_append(&j, ",\"installer_log\":");
+        jbuf_append(&j, aj);
+        free(aj);
+    }
+    title_game_dir(tid, path, sizeof path);
+    jbuf_appendf(&j, ",\"game_free\":%lld", game_free_bytes(path));
 
     /* what the install check and the replace look at */
     aj = malloc(APP_JSON_MAX);
@@ -4909,7 +4917,7 @@ on_request(void *cls, struct MHD_Connection *conn, const char *url,
     }
 
     if (!strcmp(url, "/api/installstatus")) {
-        char   p[1024], streams[MAX_STREAMS * 580 + 32];
+        char   p[2048], streams[MAX_STREAMS * 580 + 32];
         size_t pl, sl = 0;
         time_t now = time(NULL);
         patchdl_install_status_json(p, sizeof(p));
@@ -5110,6 +5118,30 @@ on_request(void *cls, struct MHD_Connection *conn, const char *url,
                  msg, ri ? wi : bi, rp ? wp : bp,
                  ri || rp ? "null" : !strcmp(bi, bp) ? "true" : "false");
         return queue_json_owned(conn, MHD_HTTP_OK, strdup(resp));
+    }
+
+    /* what the console's installer said during the last install */
+    if (!strcmp(url, "/api/installlog")) {
+        char  *h = malloc(16 * 1024), p[2048], gdir[256], tid[10] = "";
+        const char *t;
+        jbuf_t j = {0};
+        if (!h) return queue_text(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "oom");
+        patchdl_install_status_json(p, sizeof p);
+        patchdl_install_history_json(h, 16 * 1024);
+        if ((t = strstr(p, "\"target_title_id\":\"")))
+            snprintf(tid, sizeof tid, "%.9s", t + 19);
+        jbuf_append(&j, "{\"now\":");
+        jbuf_append(&j, p);
+        jbuf_append(&j, ",\"log\":");
+        jbuf_append(&j, h);
+        free(h);
+        if (strlen(tid) == 9 && path_segment_safe(tid)) {
+            title_game_dir(tid, gdir, sizeof gdir);
+            jbuf_appendf(&j, ",\"game_free\":%lld", game_free_bytes(gdir));
+        }
+        jbuf_append(&j, "}");
+        if (!j.buf) return queue_text(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "oom");
+        return queue_json_owned(conn, MHD_HTTP_OK, j.buf);
     }
 
     if (!strncmp(url, "/api/diag/", 10)) {
